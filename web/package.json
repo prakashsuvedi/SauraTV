@@ -1,0 +1,35 @@
+{
+  "name": "sauratv-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SauraTV Web Companion App & HLS/DASH Media Proxy sharing the SauraTV Firebase backend",
+  "scripts": {
+    "dev": "NODE_ENV=development tsx server/index.ts",
+    "build": "vite build && tsc -p tsconfig.server.json",
+    "start": "NODE_ENV=production node dist-server/index.js",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dashjs": "^4.7.4",
+    "express": "^4.21.2",
+    "firebase": "^11.6.0",
+    "hls.js": "^1.5.18",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.13.4",
+    "@types/react": "^19.0.8",
+    "@types/react-dom": "^19.0.3",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}

@@ -1,0 +1,726 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'prakashsuvedi@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidSourceType(value) {
+      return value in ['LIVE_TV', 'YOUTUBE', 'VOD', 'TIKTOK', 'RADIO_FM', 'PODCAST'];
+    }
+
+    function isValidMaturityRating(value) {
+      return value in ['G', 'PG', 'PG-13', 'TV-14'];
+    }
+
+    function isValidThemeMode(value) {
+      return value in ['DARK', 'LIGHT', 'SYSTEM'];
+    }
+
+    function isValidAspectClass(value) {
+      return value in ['POSTER_2_3', 'WIDESCREEN_16_9', 'SQUARE_1_1', 'VERTICAL_9_16'];
+    }
+
+    function isValidAvailabilityMode(value) {
+      return value in ['PLAYABLE_FREE', 'RADAR_EXTERNAL', 'TRAILER_ONLY'];
+    }
+
+    function isValidEditorialSlot(value) {
+      return value in ['NONE', 'HERO', 'RECENT_POSITIVE', 'RELEASE_RADAR', 'STUDY_FEATURED'];
+    }
+
+    function isValidHealthStatus(value) {
+      return value in ['PASS', 'UNCHECKED', 'QUARANTINED'];
+    }
+
+    function isValidVerdictTag(value) {
+      return value in ['MUST_WATCH', 'HIDDEN_GEM', 'SOLID_WATCH', 'MIXED', 'SKIP'];
+    }
+
+    function isValidRoomVisibility(value) {
+      return value in ['PUBLIC', 'INVITE'];
+    }
+
+    function isValidFocusPhase(value) {
+      return value in ['FOCUS', 'BREAK', 'PAUSED'];
+    }
+
+    function isValidAdminDoc(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidStreamContent(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        isValidSourceType(data.sourceType) &&
+        data.streamUrl is string && data.streamUrl.size() >= 5 && data.streamUrl.size() <= 1000 &&
+        (!('backupStreamUrl' in data) || (data.backupStreamUrl is string && data.backupStreamUrl.size() <= 1000)) &&
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 1000)) &&
+        data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 8 &&
+        data.countryName is string && data.countryName.size() >= 1 && data.countryName.size() <= 60 &&
+        data.flagEmoji is string && data.flagEmoji.size() >= 1 && data.flagEmoji.size() <= 16 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        data.language is string && data.language.size() >= 1 && data.language.size() <= 40 &&
+        data.audioLanguages is string && data.audioLanguages.size() >= 1 && data.audioLanguages.size() <= 120 &&
+        isValidMaturityRating(data.maturityRating) &&
+        (!('durationLabel' in data) || (data.durationLabel is string && data.durationLabel.size() <= 40)) &&
+        (!('creatorHandle' in data) || (data.creatorHandle is string && data.creatorHandle.size() <= 80)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+        (!('qualityLabel' in data) || (data.qualityLabel is string && data.qualityLabel.size() <= 24)) &&
+        (!('ratingScore' in data) || (data.ratingScore is number && data.ratingScore >= 0.0 && data.ratingScore <= 5.0)) &&
+        (!('reviewCount' in data) || (data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 10000000)) &&
+        (!('releaseYear' in data) || (data.releaseYear is int && data.releaseYear >= 0 && data.releaseYear <= 2100)) &&
+        (!('genresCsv' in data) || (data.genresCsv is string && data.genresCsv.size() <= 240)) &&
+        (!('hasCaptions' in data) || (data.hasCaptions is bool)) &&
+        (!('probeSummary' in data) || (data.probeSummary is string && data.probeSummary.size() <= 240)) &&
+        (!('seriesId' in data) || (data.seriesId is string && data.seriesId.size() <= 100)) &&
+        (!('seriesTitle' in data) || (data.seriesTitle is string && data.seriesTitle.size() <= 120)) &&
+        (!('seasonNumber' in data) || (data.seasonNumber is int && data.seasonNumber >= 0 && data.seasonNumber <= 100)) &&
+        (!('episodeNumber' in data) || (data.episodeNumber is int && data.episodeNumber >= 0 && data.episodeNumber <= 1000)) &&
+        (!('xmltvChannelId' in data) || (data.xmltvChannelId is string && data.xmltvChannelId.size() <= 120)) &&
+        (!('imdbRating' in data) || (data.imdbRating is number && data.imdbRating >= 0.0 && data.imdbRating <= 10.0)) &&
+        (!('rottenTomatoesScore' in data) || (data.rottenTomatoesScore is int && data.rottenTomatoesScore >= 0 && data.rottenTomatoesScore <= 100)) &&
+        (!('acclaimBadge' in data) || (data.acclaimBadge is string && data.acclaimBadge.size() <= 80)) &&
+        (!('curatedRank' in data) || (data.curatedRank is int && data.curatedRank >= 1 && data.curatedRank <= 999)) &&
+        (!('mediaAspectClass' in data) || isValidAspectClass(data.mediaAspectClass)) &&
+        (!('posterUrl' in data) || (data.posterUrl is string && data.posterUrl.size() <= 1000)) &&
+        (!('backdropUrl' in data) || (data.backdropUrl is string && data.backdropUrl.size() <= 1000)) &&
+        (!('availabilityMode' in data) || isValidAvailabilityMode(data.availabilityMode)) &&
+        (!('watchProvidersCsv' in data) || (data.watchProvidersCsv is string && data.watchProvidersCsv.size() <= 240)) &&
+        (!('criticPositivePct' in data) || (data.criticPositivePct is int && data.criticPositivePct >= 0 && data.criticPositivePct <= 100)) &&
+        (!('editorialSlot' in data) || isValidEditorialSlot(data.editorialSlot)) &&
+        (!('healthStatus' in data) || isValidHealthStatus(data.healthStatus)) &&
+        (!('releaseDateIso' in data) || (data.releaseDateIso is string && data.releaseDateIso.size() <= 24)) &&
+        data.published is bool &&
+        data.featured is bool &&
+        data.lockedByParent is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFavorite(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.streamId is string && data.streamId.size() >= 1 && data.streamId.size() <= 128 &&
+        isValidSourceType(data.sourceType) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserPreferences(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        isValidThemeMode(data.themeMode) &&
+        data.preferredAudioLanguage is string && data.preferredAudioLanguage.size() >= 2 && data.preferredAudioLanguage.size() <= 16 &&
+        isValidMaturityRating(data.maxAllowedRating) &&
+        data.parentalLockEnabled is bool &&
+        data.lowLatencyEnabled is bool &&
+        data.verifiedOnly is bool &&
+        (!('preferredGenresCsv' in data) || (data.preferredGenresCsv is string && data.preferredGenresCsv.size() <= 300)) &&
+        (!('hdOnlyVodFilter' in data) || (data.hdOnlyVodFilter is bool)) &&
+        (!('currentStreakDays' in data) || (data.currentStreakDays is int && data.currentStreakDays >= 0 && data.currentStreakDays <= 36500)) &&
+        (!('longestStreakDays' in data) || (data.longestStreakDays is int && data.longestStreakDays >= 0 && data.longestStreakDays <= 36500)) &&
+        (!('lastActiveDateIso' in data) || (data.lastActiveDateIso is string && data.lastActiveDateIso.size() <= 24)) &&
+        (!('streakFreezeAvailable' in data) || (data.streakFreezeAvailable is bool)) &&
+        (!('dailyActiveMinutes' in data) || (data.dailyActiveMinutes is int && data.dailyActiveMinutes >= 0 && data.dailyActiveMinutes <= 1440)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWatchHistory(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.streamId is string && data.streamId.size() >= 1 && data.streamId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        isValidSourceType(data.sourceType) &&
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 1000)) &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 40)) &&
+        (!('durationLabel' in data) || (data.durationLabel is string && data.durationLabel.size() <= 40)) &&
+        data.positionMs is int && data.positionMs >= 0 && data.positionMs <= 86400000 &&
+        data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 86400000 &&
+        data.completed is bool &&
+        (!('seriesId' in data) || (data.seriesId is string && data.seriesId.size() <= 100)) &&
+        (!('seasonNumber' in data) || (data.seasonNumber is int && data.seasonNumber >= 0 && data.seasonNumber <= 100)) &&
+        (!('episodeNumber' in data) || (data.episodeNumber is int && data.episodeNumber >= 0 && data.episodeNumber <= 1000)) &&
+        data.watchedAtMs is int && data.watchedAtMs >= 0 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWatchlist(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 200)) &&
+        data.streamIds is list && data.streamIds.size() <= 200 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserRating(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.streamId is string && data.streamId.size() >= 1 && data.streamId.size() <= 128 &&
+        data.rating is number && data.rating >= 0.5 && data.rating <= 5.0 &&
+        (!('reviewNote' in data) || (data.reviewNote is string && data.reviewNote.size() <= 240)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidReviewAggregate(data) {
+      return data.streamId is string && data.streamId.size() >= 1 && data.streamId.size() <= 128 &&
+        data.streamTitle is string && data.streamTitle.size() >= 1 && data.streamTitle.size() <= 120 &&
+        data.avgRating is number && data.avgRating >= 0.5 && data.avgRating <= 5.0 &&
+        data.totalReviews is int && data.totalReviews >= 0 && data.totalReviews <= 10000000 &&
+        data.positivePct is int && data.positivePct >= 0 && data.positivePct <= 100 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMediaReviewEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.streamId is string && data.streamId.size() >= 1 && data.streamId.size() <= 128 &&
+        data.streamTitle is string && data.streamTitle.size() >= 1 && data.streamTitle.size() <= 120 &&
+        (!('posterUrl' in data) || (data.posterUrl is string && data.posterUrl.size() <= 1000)) &&
+        data.starRating is number && data.starRating >= 0.5 && data.starRating <= 5.0 &&
+        data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 120 &&
+        data.reviewText is string && data.reviewText.size() >= 1 && data.reviewText.size() <= 1000 &&
+        data.containsSpoilers is bool &&
+        isValidVerdictTag(data.verdictTag) &&
+        data.watchedDateIso is string && data.watchedDateIso.size() >= 4 && data.watchedDateIso.size() <= 24 &&
+        data.helpfulCount is int && data.helpfulCount >= 0 && data.helpfulCount <= 1000000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStudyGroup(data) {
+      return data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+        data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.subjectArea is string && data.subjectArea.size() >= 1 && data.subjectArea.size() <= 40 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        isValidRoomVisibility(data.visibility) &&
+        (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() <= 16)) &&
+        (!('activeStreamId' in data) || (data.activeStreamId is string && data.activeStreamId.size() <= 128)) &&
+        (!('activeStreamTitle' in data) || (data.activeStreamTitle is string && data.activeStreamTitle.size() <= 120)) &&
+        data.playlistStreamIds is list && data.playlistStreamIds.size() <= 25 &&
+        isValidFocusPhase(data.focusPhase) &&
+        data.focusDurationMin is int && data.focusDurationMin >= 5 && data.focusDurationMin <= 120 &&
+        data.breakDurationMin is int && data.breakDurationMin >= 1 && data.breakDurationMin <= 30 &&
+        data.phaseStartedAtMs is int && data.phaseStartedAtMs >= 0 &&
+        data.phaseEndsAtMs is int && data.phaseEndsAtMs >= 0 &&
+        data.memberCount is int && data.memberCount >= 1 && data.memberCount <= 5000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStudyMember(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.goalText is string && data.goalText.size() >= 0 && data.goalText.size() <= 160 &&
+        data.goalCompleted is bool &&
+        data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 36500 &&
+        data.studyMinutes is int && data.studyMinutes >= 0 && data.studyMinutes <= 1000000 &&
+        isValidRoomVisibility(data.roomVisibility) &&
+        data.joinedAtMs is int && data.joinedAtMs >= 0 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStudyNote(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        (!('streamId' in data) || (data.streamId is string && data.streamId.size() <= 128)) &&
+        data.timestampLabel is string && data.timestampLabel.size() >= 1 && data.timestampLabel.size() <= 16 &&
+        data.noteText is string && data.noteText.size() >= 1 && data.noteText.size() <= 500 &&
+        isValidRoomVisibility(data.roomVisibility) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidAdminDoc(incoming()) &&
+        isAdmin() &&
+        incoming().userId == userId &&
+        incoming().keys().hasAll(['userId', 'email', 'displayName', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'displayName', 'createdAt']);
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(userId) && isBootstrappedAdmin();
+    }
+
+    match /managed_streams/{streamId} {
+      allow get: if isValidId(streamId) && (
+        existing().published == true ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+      allow list: if resource.data.published == true || (
+        isSignedIn() && (
+          resource.data.ownerId == request.auth.uid ||
+          isBootstrappedAdmin()
+        )
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(streamId) &&
+        isValidStreamContent(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll([
+          'ownerId', 'title', 'sourceType', 'streamUrl', 'countryCode',
+          'countryName', 'flagEmoji', 'category', 'language', 'audioLanguages',
+          'maturityRating', 'published', 'featured', 'lockedByParent',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'title', 'sourceType', 'streamUrl', 'backupStreamUrl',
+          'thumbnailUrl', 'countryCode', 'countryName', 'flagEmoji', 'category',
+          'language', 'audioLanguages', 'maturityRating', 'durationLabel',
+          'creatorHandle', 'description', 'qualityLabel', 'ratingScore',
+          'reviewCount', 'releaseYear', 'genresCsv', 'hasCaptions',
+          'probeSummary', 'seriesId', 'seriesTitle', 'seasonNumber',
+          'episodeNumber', 'xmltvChannelId', 'imdbRating', 'rottenTomatoesScore',
+          'acclaimBadge', 'curatedRank', 'mediaAspectClass', 'posterUrl',
+          'backdropUrl', 'availabilityMode', 'watchProvidersCsv',
+          'criticPositivePct', 'editorialSlot', 'healthStatus',
+          'releaseDateIso', 'published', 'featured', 'lockedByParent',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isAdmin();
+
+      allow update: if isSignedIn() &&
+        isValidId(streamId) &&
+        isValidStreamContent(incoming()) &&
+        isAdmin() &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'sourceType', 'streamUrl', 'backupStreamUrl',
+          'thumbnailUrl', 'countryCode', 'countryName', 'flagEmoji', 'category',
+          'language', 'audioLanguages', 'maturityRating', 'durationLabel',
+          'creatorHandle', 'description', 'qualityLabel', 'ratingScore',
+          'reviewCount', 'releaseYear', 'genresCsv', 'hasCaptions',
+          'probeSummary', 'seriesId', 'seriesTitle', 'seasonNumber',
+          'episodeNumber', 'xmltvChannelId', 'imdbRating', 'rottenTomatoesScore',
+          'acclaimBadge', 'curatedRank', 'mediaAspectClass', 'posterUrl',
+          'backdropUrl', 'availabilityMode', 'watchProvidersCsv',
+          'criticPositivePct', 'editorialSlot', 'healthStatus',
+          'releaseDateIso', 'published', 'featured', 'lockedByParent',
+          'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(streamId) && isAdmin();
+    }
+
+    match /users/{userId}/personal_streams/{streamId} {
+      allow get: if isOwner(userId) && isValidId(streamId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(streamId) &&
+        isValidStreamContent(incoming()) &&
+        incoming().ownerId == userId &&
+        incoming().keys().hasAll([
+          'ownerId', 'title', 'sourceType', 'streamUrl', 'countryCode',
+          'countryName', 'flagEmoji', 'category', 'language', 'audioLanguages',
+          'maturityRating', 'published', 'featured', 'lockedByParent',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'title', 'sourceType', 'streamUrl', 'backupStreamUrl',
+          'thumbnailUrl', 'countryCode', 'countryName', 'flagEmoji', 'category',
+          'language', 'audioLanguages', 'maturityRating', 'durationLabel',
+          'creatorHandle', 'description', 'qualityLabel', 'ratingScore',
+          'reviewCount', 'releaseYear', 'genresCsv', 'hasCaptions',
+          'probeSummary', 'seriesId', 'seriesTitle', 'seasonNumber',
+          'episodeNumber', 'xmltvChannelId', 'imdbRating', 'rottenTomatoesScore',
+          'acclaimBadge', 'curatedRank', 'mediaAspectClass', 'posterUrl',
+          'backdropUrl', 'availabilityMode', 'watchProvidersCsv',
+          'criticPositivePct', 'editorialSlot', 'healthStatus',
+          'releaseDateIso', 'published', 'featured', 'lockedByParent',
+          'createdAt', 'updatedAt'
+        ]);
+
+      allow update: if isOwner(userId) &&
+        isValidId(streamId) &&
+        isValidStreamContent(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'sourceType', 'streamUrl', 'backupStreamUrl',
+          'thumbnailUrl', 'countryCode', 'countryName', 'flagEmoji', 'category',
+          'language', 'audioLanguages', 'maturityRating', 'durationLabel',
+          'creatorHandle', 'description', 'qualityLabel', 'ratingScore',
+          'reviewCount', 'releaseYear', 'genresCsv', 'hasCaptions',
+          'probeSummary', 'seriesId', 'seriesTitle', 'seasonNumber',
+          'episodeNumber', 'xmltvChannelId', 'imdbRating', 'rottenTomatoesScore',
+          'acclaimBadge', 'curatedRank', 'mediaAspectClass', 'posterUrl',
+          'backdropUrl', 'availabilityMode', 'watchProvidersCsv',
+          'criticPositivePct', 'editorialSlot', 'healthStatus',
+          'releaseDateIso', 'published', 'featured', 'lockedByParent',
+          'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(streamId);
+    }
+
+    match /users/{userId}/favorites/{streamId} {
+      allow get: if isOwner(userId) && isValidId(streamId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(streamId) &&
+        isValidFavorite(incoming()) &&
+        incoming().userId == userId &&
+        incoming().streamId == streamId &&
+        incoming().keys().hasAll(['userId', 'streamId', 'sourceType', 'title', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'streamId', 'sourceType', 'title', 'createdAt', 'updatedAt']);
+
+      allow update: if isOwner(userId) &&
+        isValidId(streamId) &&
+        isValidFavorite(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().streamId == existing().streamId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['sourceType', 'title', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(streamId);
+    }
+
+    match /users/{userId}/preferences/{prefId} {
+      allow get: if isOwner(userId) && isValidId(prefId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(prefId) &&
+        isValidUserPreferences(incoming()) &&
+        incoming().userId == userId &&
+        incoming().keys().hasAll([
+          'userId', 'themeMode', 'preferredAudioLanguage', 'maxAllowedRating',
+          'parentalLockEnabled', 'lowLatencyEnabled', 'verifiedOnly',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'themeMode', 'preferredAudioLanguage', 'maxAllowedRating',
+          'parentalLockEnabled', 'lowLatencyEnabled', 'verifiedOnly',
+          'preferredGenresCsv', 'hdOnlyVodFilter', 'currentStreakDays',
+          'longestStreakDays', 'lastActiveDateIso', 'streakFreezeAvailable',
+          'dailyActiveMinutes', 'createdAt', 'updatedAt'
+        ]);
+
+      allow update: if isOwner(userId) &&
+        isValidId(prefId) &&
+        isValidUserPreferences(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'themeMode', 'preferredAudioLanguage', 'maxAllowedRating',
+          'parentalLockEnabled', 'lowLatencyEnabled', 'verifiedOnly',
+          'preferredGenresCsv', 'hdOnlyVodFilter', 'currentStreakDays',
+          'longestStreakDays', 'lastActiveDateIso', 'streakFreezeAvailable',
+          'dailyActiveMinutes', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(prefId);
+    }
+
+    match /users/{userId}/watch_history/{streamId} {
+      allow get: if isOwner(userId) && isValidId(streamId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(streamId) &&
+        isValidWatchHistory(incoming()) &&
+        incoming().userId == userId &&
+        incoming().streamId == streamId &&
+        incoming().keys().hasAll([
+          'userId', 'streamId', 'title', 'sourceType', 'positionMs',
+          'durationMs', 'completed', 'watchedAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'streamId', 'title', 'sourceType', 'thumbnailUrl',
+          'category', 'durationLabel', 'positionMs', 'durationMs', 'completed',
+          'seriesId', 'seasonNumber', 'episodeNumber', 'watchedAtMs',
+          'createdAt', 'updatedAt'
+        ]);
+
+      allow update: if isOwner(userId) &&
+        isValidId(streamId) &&
+        isValidWatchHistory(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().streamId == existing().streamId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'sourceType', 'thumbnailUrl', 'category', 'durationLabel',
+          'positionMs', 'durationMs', 'completed', 'seriesId', 'seasonNumber',
+          'episodeNumber', 'watchedAtMs', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(streamId);
+    }
+
+    match /users/{userId}/watchlists/{watchlistId} {
+      allow get: if isOwner(userId) && isValidId(watchlistId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(watchlistId) &&
+        isValidWatchlist(incoming()) &&
+        incoming().userId == userId &&
+        incoming().keys().hasAll([
+          'userId', 'name', 'streamIds', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'name', 'description', 'streamIds', 'createdAt', 'updatedAt'
+        ]);
+
+      allow update: if isOwner(userId) &&
+        isValidId(watchlistId) &&
+        isValidWatchlist(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'streamIds', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(watchlistId);
+    }
+
+    match /users/{userId}/ratings/{streamId} {
+      allow get: if isOwner(userId) && isValidId(streamId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(streamId) &&
+        isValidUserRating(incoming()) &&
+        incoming().userId == userId &&
+        incoming().streamId == streamId &&
+        incoming().keys().hasAll([
+          'userId', 'streamId', 'rating', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'streamId', 'rating', 'reviewNote', 'createdAt', 'updatedAt'
+        ]);
+
+      allow update: if isOwner(userId) &&
+        isValidId(streamId) &&
+        isValidUserRating(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().streamId == existing().streamId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'rating', 'reviewNote', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(streamId);
+    }
+
+    // Collection-group public read for recent community movie reviews across all titles
+    match /{path=**}/reviews/{userId} {
+      allow get, list: if true;
+    }
+
+    match /media_reviews/{streamId} {
+      allow get, list: if isValidId(streamId);
+
+      allow create: if isSignedIn() &&
+        isValidId(streamId) &&
+        isValidReviewAggregate(incoming()) &&
+        incoming().streamId == streamId &&
+        incoming().keys().hasAll(['streamId', 'streamTitle', 'avgRating', 'totalReviews', 'positivePct', 'updatedAt']) &&
+        incoming().keys().hasOnly(['streamId', 'streamTitle', 'avgRating', 'totalReviews', 'positivePct', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+        isValidId(streamId) &&
+        isValidReviewAggregate(incoming()) &&
+        incoming().streamId == existing().streamId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['streamTitle', 'avgRating', 'totalReviews', 'positivePct', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(streamId) && isAdmin();
+
+      match /reviews/{userId} {
+        allow get, list: if isValidId(streamId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(streamId) &&
+          isValidId(userId) &&
+          isValidMediaReviewEntry(incoming()) &&
+          incoming().userId == userId &&
+          incoming().streamId == streamId &&
+          incoming().keys().hasAll([
+            'userId', 'authorName', 'streamId', 'streamTitle', 'starRating',
+            'headline', 'reviewText', 'containsSpoilers', 'verdictTag',
+            'watchedDateIso', 'helpfulCount', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'authorName', 'streamId', 'streamTitle', 'posterUrl',
+            'starRating', 'headline', 'reviewText', 'containsSpoilers',
+            'verdictTag', 'watchedDateIso', 'helpfulCount', 'createdAt', 'updatedAt'
+          ]);
+
+        allow update: if isSignedIn() &&
+          isValidId(streamId) &&
+          isValidId(userId) &&
+          isValidMediaReviewEntry(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().streamId == existing().streamId &&
+          incoming().createdAt == existing().createdAt && (
+            isOwner(userId) ||
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'updatedAt']) &&
+              incoming().helpfulCount <= existing().helpfulCount + 1 &&
+              incoming().helpfulCount >= existing().helpfulCount
+            )
+          );
+
+        allow delete: if isSignedIn() && isValidId(streamId) && isValidId(userId) && (isOwner(userId) || isAdmin());
+
+        match /votes/{voterUid} {
+          allow get, list: if isValidId(streamId) && isValidId(userId) && isValidId(voterUid);
+
+          allow create: if isOwner(voterUid) &&
+            isValidId(streamId) &&
+            isValidId(userId) &&
+            isValidId(voterUid) &&
+            incoming().voterUid == voterUid &&
+            incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+            incoming().keys().hasAll(['voterUid', 'createdAt']) &&
+            incoming().keys().hasOnly(['voterUid', 'createdAt']);
+
+          allow update: if false;
+          allow delete: if isOwner(voterUid) && isValidId(voterUid);
+        }
+      }
+    }
+
+    match /study_groups/{groupId} {
+      allow get: if isValidId(groupId) && (isSignedIn() || (resource != null && resource.data.visibility == 'PUBLIC'));
+      allow list: if isSignedIn() || resource.data.visibility == 'PUBLIC';
+
+      allow create: if isSignedIn() &&
+        isValidId(groupId) &&
+        isValidStudyGroup(incoming()) &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().keys().hasAll([
+          'hostUid', 'hostName', 'title', 'subjectArea', 'visibility',
+          'playlistStreamIds', 'focusPhase', 'focusDurationMin', 'breakDurationMin',
+          'phaseStartedAtMs', 'phaseEndsAtMs', 'memberCount', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'hostUid', 'hostName', 'title', 'subjectArea', 'description',
+          'visibility', 'inviteCode', 'activeStreamId', 'activeStreamTitle',
+          'playlistStreamIds', 'focusPhase', 'focusDurationMin', 'breakDurationMin',
+          'phaseStartedAtMs', 'phaseEndsAtMs', 'memberCount', 'createdAt', 'updatedAt'
+        ]);
+
+      allow update: if isSignedIn() &&
+        isValidId(groupId) &&
+        isValidStudyGroup(incoming()) &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().createdAt == existing().createdAt && (
+          existing().hostUid == request.auth.uid ||
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'focusPhase', 'phaseStartedAtMs', 'phaseEndsAtMs', 'memberCount', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isSignedIn() && isValidId(groupId) && (existing().hostUid == request.auth.uid || isAdmin());
+
+      match /members/{userId} {
+        allow get: if isValidId(groupId) && isValidId(userId) && (isSignedIn() || (resource != null && resource.data.roomVisibility == 'PUBLIC'));
+        allow list: if isValidId(groupId) && (isSignedIn() || resource.data.roomVisibility == 'PUBLIC');
+
+        allow create: if isOwner(userId) &&
+          isValidId(groupId) &&
+          isValidId(userId) &&
+          isValidStudyMember(incoming()) &&
+          incoming().userId == userId &&
+          incoming().keys().hasAll([
+            'userId', 'displayName', 'goalText', 'goalCompleted', 'streakDays',
+            'studyMinutes', 'roomVisibility', 'joinedAtMs', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'displayName', 'goalText', 'goalCompleted', 'streakDays',
+            'studyMinutes', 'roomVisibility', 'joinedAtMs', 'createdAt', 'updatedAt'
+          ]);
+
+        allow update: if isOwner(userId) &&
+          isValidId(groupId) &&
+          isValidId(userId) &&
+          isValidStudyMember(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'goalText', 'goalCompleted', 'streakDays', 'studyMinutes', 'updatedAt'
+          ]);
+
+        allow delete: if isSignedIn() && isValidId(groupId) && isValidId(userId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /notes/{noteId} {
+        allow get: if isValidId(groupId) && isValidId(noteId) && (isSignedIn() || (resource != null && resource.data.roomVisibility == 'PUBLIC'));
+        allow list: if isValidId(groupId) && (isSignedIn() || resource.data.roomVisibility == 'PUBLIC');
+
+        allow create: if isSignedIn() &&
+          isValidId(groupId) &&
+          isValidId(noteId) &&
+          isValidStudyNote(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll([
+            'userId', 'authorName', 'timestampLabel', 'noteText', 'roomVisibility', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'authorName', 'streamId', 'timestampLabel', 'noteText', 'roomVisibility', 'createdAt', 'updatedAt'
+          ]);
+
+        allow update: if isSignedIn() &&
+          isValidId(groupId) &&
+          isValidId(noteId) &&
+          isValidStudyNote(incoming()) &&
+          existing().userId == request.auth.uid &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['timestampLabel', 'noteText', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(groupId) && isValidId(noteId) && (existing().userId == request.auth.uid || isAdmin());
+      }
+    }
+  }
+}

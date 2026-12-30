@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Soft Lavender global wire globe for VYORA Explore pillar -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFC99BFF"
+        android:strokeWidth="1.7"
+        android:pathData="M12,3 A9,9 0 1,0 12,21 A9,9 0 1,0 12,3 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFC99BFF"
+        android:strokeWidth="1.5"
+        android:pathData="M3.5,12 H20.5 M5.2,7.5 Q12,9.2 18.8,7.5 M5.2,16.5 Q12,14.8 18.8,16.5" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFC99BFF"
+        android:strokeWidth="1.5"
+        android:pathData="M12,3 C8.5,7 8.5,17 12,21 C15.5,17 15.5,7 12,3 Z" />
+</vector>

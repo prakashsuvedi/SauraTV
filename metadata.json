@@ -1,0 +1,6 @@
+{
+  "name": "SauraTV",
+  "description": "SauraTV — One World. Endless Entertainment, Movie Reviews, Release Radar & Study Groups across Android and Web.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

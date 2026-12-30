@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">SauraTV</string>
+    <string name="brand_wordmark">SauraTV</string>
+    <string name="brand_tagline">One World. Endless Entertainment.</string>
+    <string name="brand_descriptor">WATCH • DISCOVER • ENJOY</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_shorts">Series</string>
+    <string name="nav_guide">Guide</string>
+    <string name="nav_search">Explore</string>
+    <string name="nav_watchlist">Watchlist</string>
+    <string name="nav_studio">Studio</string>
+    <string name="my_watchlist_title">My Watchlist</string>
+    <string name="watch_live">Watch Now</string>
+    <string name="live_badge">LIVE</string>
+    <string name="verified_badge">VERIFIED</string>
+    <string name="sync_channels">Sync &amp; Verify Streams</string>
+    <string name="action_pip">Picture-in-Picture</string>
+    <string name="action_cast">Cast to TV</string>
+    <string name="action_audio_track">Audio &amp; Subtitles</string>
+    <string name="parental_locked_title">Parental Lock Active</string>
+    <string name="parental_locked_subtitle">Enter your 4-digit PIN to unlock this stream</string>
+    <string name="vod_preroll_title">Support Free Streaming</string>
+    <string name="vod_preroll_subtitle">Watch 1 short ad to unlock 60 minutes of Ad-Free Movies &amp; Browse Feeds, or play with a single short pre-roll.</string>
+    <string name="unlock_ad_free_cta">Unlock 60-Min Ad-Free Pass</string>
+    <string name="continue_with_preroll_cta">Play with Short Pre-Roll</string>
+    <string name="ad_settings_title">Ad Preferences &amp; Ad-Free Pass</string>
+</resources>

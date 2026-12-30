@@ -1,0 +1,350 @@
+{
+  "entities": {
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized stream catalog administrator account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the admin." },
+        "email": { "type": "string", "description": "Verified email address of the admin." },
+        "displayName": { "type": "string", "description": "Admin display name." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when admin access was granted." }
+      },
+      "required": ["userId", "email", "displayName", "createdAt"]
+    },
+    "StreamContent": {
+      "title": "StreamContent",
+      "description": "Multi-source OTT stream item across Live TV, YouTube, VOD, Shorts, Radio FM, and Podcasts.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "UID of the creator or admin." },
+        "title": { "type": "string", "description": "Channel or content title." },
+        "sourceType": { "type": "string", "enum": ["LIVE_TV", "YOUTUBE", "VOD", "TIKTOK", "RADIO_FM", "PODCAST"] },
+        "streamUrl": { "type": "string", "description": "Primary HLS, MP4, YouTube, or TikTok URL." },
+        "backupStreamUrl": { "type": "string", "description": "Optional failover stream URL." },
+        "thumbnailUrl": { "type": "string", "description": "Optional logo or poster artwork URL." },
+        "countryCode": { "type": "string", "description": "ISO country code or GL." },
+        "countryName": { "type": "string", "description": "Display country or region." },
+        "flagEmoji": { "type": "string", "description": "Country flag or platform emoji." },
+        "category": { "type": "string", "description": "Content genre/category." },
+        "language": { "type": "string", "description": "Primary broadcast language." },
+        "audioLanguages": { "type": "string", "description": "Comma-separated supported audio languages." },
+        "maturityRating": { "type": "string", "enum": ["G", "PG", "PG-13", "TV-14"] },
+        "durationLabel": { "type": "string", "description": "Runtime or LIVE badge label." },
+        "creatorHandle": { "type": "string", "description": "Broadcaster, YouTube channel, or creator handle." },
+        "description": { "type": "string", "description": "Short editorial synopsis." },
+        "qualityLabel": { "type": "string", "description": "Detected or curated video tier (4K, 1080p, 720p, HD)." },
+        "ratingScore": { "type": "number", "description": "Normalized audience rating (0.0 - 5.0)." },
+        "reviewCount": { "type": "integer", "description": "Audience review count." },
+        "releaseYear": { "type": "integer", "description": "Release year for VOD or series." },
+        "genresCsv": { "type": "string", "description": "Comma-separated genres." },
+        "hasCaptions": { "type": "boolean", "description": "Whether closed captions / subtitles are available." },
+        "probeSummary": { "type": "string", "description": "Admin-only stream probe telemetry note." },
+        "seriesId": { "type": "string", "description": "Optional grouped series container identifier." },
+        "seriesTitle": { "type": "string", "description": "Optional series display title." },
+        "seasonNumber": { "type": "integer", "description": "Optional season number." },
+        "episodeNumber": { "type": "integer", "description": "Optional episode number." },
+        "xmltvChannelId": { "type": "string", "description": "Optional XMLTV EPG channel ID." },
+        "imdbRating": { "type": "number", "description": "External IMDb-style rating score (0.0 - 10.0)." },
+        "rottenTomatoesScore": { "type": "integer", "description": "External critic consensus score (0 - 100)." },
+        "acclaimBadge": { "type": "string", "description": "Acclaim badge label." },
+        "curatedRank": { "type": "integer", "description": "Curated editorial ranking index." },
+        "mediaAspectClass": { "type": "string", "enum": ["POSTER_2_3", "WIDESCREEN_16_9", "SQUARE_1_1", "VERTICAL_9_16"] },
+        "posterUrl": { "type": "string", "description": "Optional dedicated 2:3 portrait poster URL." },
+        "backdropUrl": { "type": "string", "description": "Optional dedicated 16:9 widescreen hero backdrop URL." },
+        "availabilityMode": { "type": "string", "enum": ["PLAYABLE_FREE", "RADAR_EXTERNAL", "TRAILER_ONLY"] },
+        "watchProvidersCsv": { "type": "string", "description": "Legal OTT watch providers list." },
+        "criticPositivePct": { "type": "integer", "description": "Percentage of positive critic & audience consensus (0 - 100)." },
+        "editorialSlot": { "type": "string", "enum": ["NONE", "HERO", "RECENT_POSITIVE", "RELEASE_RADAR", "STUDY_FEATURED"] },
+        "healthStatus": { "type": "string", "enum": ["PASS", "UNCHECKED", "QUARANTINED"] },
+        "releaseDateIso": { "type": "string", "description": "ISO-8601 release date YYYY-MM-DD." },
+        "published": { "type": "boolean", "description": "Whether visible in the main catalog." },
+        "featured": { "type": "boolean", "description": "Whether highlighted in featured shelves." },
+        "lockedByParent": { "type": "boolean", "description": "Parental PIN lock state." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "title", "sourceType", "streamUrl", "countryCode",
+        "countryName", "flagEmoji", "category", "language", "audioLanguages",
+        "maturityRating", "published", "featured", "lockedByParent",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "UserFavorite": {
+      "title": "UserFavorite",
+      "description": "User saved favorite stream reference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "streamId": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["LIVE_TV", "YOUTUBE", "VOD", "TIKTOK", "RADIO_FM", "PODCAST"] },
+        "title": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "streamId", "sourceType", "title", "createdAt", "updatedAt"]
+    },
+    "UserPreferencesDoc": {
+      "title": "UserPreferencesDoc",
+      "description": "Cloud-synced playback, genre personalization, theme, parental settings, and daily habit streaks.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "themeMode": { "type": "string", "enum": ["DARK", "LIGHT", "SYSTEM"] },
+        "preferredAudioLanguage": { "type": "string" },
+        "maxAllowedRating": { "type": "string", "enum": ["G", "PG", "PG-13", "TV-14"] },
+        "parentalLockEnabled": { "type": "boolean" },
+        "lowLatencyEnabled": { "type": "boolean" },
+        "verifiedOnly": { "type": "boolean" },
+        "preferredGenresCsv": { "type": "string" },
+        "hdOnlyVodFilter": { "type": "boolean" },
+        "currentStreakDays": { "type": "integer" },
+        "longestStreakDays": { "type": "integer" },
+        "lastActiveDateIso": { "type": "string" },
+        "streakFreezeAvailable": { "type": "boolean" },
+        "dailyActiveMinutes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "themeMode", "preferredAudioLanguage", "maxAllowedRating",
+        "parentalLockEnabled", "lowLatencyEnabled", "verifiedOnly",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "WatchHistoryDoc": {
+      "title": "WatchHistoryDoc",
+      "description": "Cross-device Continue Watching position and Watch History record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "streamId": { "type": "string" },
+        "title": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["LIVE_TV", "YOUTUBE", "VOD", "TIKTOK", "RADIO_FM", "PODCAST"] },
+        "thumbnailUrl": { "type": "string" },
+        "category": { "type": "string" },
+        "durationLabel": { "type": "string" },
+        "positionMs": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "seriesId": { "type": "string" },
+        "seasonNumber": { "type": "integer" },
+        "episodeNumber": { "type": "integer" },
+        "watchedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "streamId", "title", "sourceType", "positionMs",
+        "durationMs", "completed", "watchedAtMs", "createdAt", "updatedAt"
+      ]
+    },
+    "WatchlistDoc": {
+      "title": "WatchlistDoc",
+      "description": "User custom named watchlist collection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "streamIds": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "streamIds", "createdAt", "updatedAt"]
+    },
+    "UserRatingDoc": {
+      "title": "UserRatingDoc",
+      "description": "User private 1-5 star rating and review note for a stream.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "streamId": { "type": "string" },
+        "rating": { "type": "number" },
+        "reviewNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "streamId", "rating", "createdAt", "updatedAt"]
+    },
+    "MediaReviewAggregate": {
+      "title": "MediaReviewAggregate",
+      "description": "Public consensus rollup metrics for a movie, series, or lecture.",
+      "type": "object",
+      "properties": {
+        "streamId": { "type": "string" },
+        "streamTitle": { "type": "string" },
+        "avgRating": { "type": "number" },
+        "totalReviews": { "type": "integer" },
+        "positivePct": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["streamId", "streamTitle", "avgRating", "totalReviews", "positivePct", "updatedAt"]
+    },
+    "MediaReviewEntry": {
+      "title": "MediaReviewEntry",
+      "description": "Public community movie/series review with spoiler tag and verdict.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "streamId": { "type": "string" },
+        "streamTitle": { "type": "string" },
+        "posterUrl": { "type": "string" },
+        "starRating": { "type": "number" },
+        "headline": { "type": "string" },
+        "reviewText": { "type": "string" },
+        "containsSpoilers": { "type": "boolean" },
+        "verdictTag": { "type": "string", "enum": ["MUST_WATCH", "HIDDEN_GEM", "SOLID_WATCH", "MIXED", "SKIP"] },
+        "watchedDateIso": { "type": "string" },
+        "helpfulCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "authorName", "streamId", "streamTitle", "starRating",
+        "headline", "reviewText", "containsSpoilers", "verdictTag", "watchedDateIso",
+        "helpfulCount", "createdAt", "updatedAt"
+      ]
+    },
+    "MediaReviewVote": {
+      "title": "MediaReviewVote",
+      "description": "Per-user helpful vote record on a community review.",
+      "type": "object",
+      "properties": {
+        "voterUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["voterUid", "createdAt"]
+    },
+    "StudyGroupRoom": {
+      "title": "StudyGroupRoom",
+      "description": "Live co-study and Pomodoro room tied to open-courseware streams.",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string" },
+        "hostName": { "type": "string" },
+        "title": { "type": "string" },
+        "subjectArea": { "type": "string" },
+        "description": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "INVITE"] },
+        "inviteCode": { "type": "string" },
+        "activeStreamId": { "type": "string" },
+        "activeStreamTitle": { "type": "string" },
+        "playlistStreamIds": { "type": "array", "items": { "type": "string" } },
+        "focusPhase": { "type": "string", "enum": ["FOCUS", "BREAK", "PAUSED"] },
+        "focusDurationMin": { "type": "integer" },
+        "breakDurationMin": { "type": "integer" },
+        "phaseStartedAtMs": { "type": "integer" },
+        "phaseEndsAtMs": { "type": "integer" },
+        "memberCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "hostUid", "hostName", "title", "subjectArea", "visibility",
+        "playlistStreamIds", "focusPhase", "focusDurationMin", "breakDurationMin",
+        "phaseStartedAtMs", "phaseEndsAtMs", "memberCount", "createdAt", "updatedAt"
+      ]
+    },
+    "StudyGroupMember": {
+      "title": "StudyGroupMember",
+      "description": "Study group participant goal check-in and focus minutes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "goalText": { "type": "string" },
+        "goalCompleted": { "type": "boolean" },
+        "streakDays": { "type": "integer" },
+        "studyMinutes": { "type": "integer" },
+        "roomVisibility": { "type": "string", "enum": ["PUBLIC", "INVITE"] },
+        "joinedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "displayName", "goalText", "goalCompleted", "streakDays",
+        "studyMinutes", "roomVisibility", "joinedAtMs", "createdAt", "updatedAt"
+      ]
+    },
+    "StudyGroupNote": {
+      "title": "StudyGroupNote",
+      "description": "Timestamped shared note posted inside a study room.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "streamId": { "type": "string" },
+        "timestampLabel": { "type": "string" },
+        "noteText": { "type": "string" },
+        "roomVisibility": { "type": "string", "enum": ["PUBLIC", "INVITE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "authorName", "timestampLabel", "noteText", "roomVisibility",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Registry of admin UIDs permitted to manage global streams."
+    },
+    "/managed_streams/{streamId}": {
+      "schema": { "$ref": "#/entities/StreamContent" },
+      "description": "Global admin-curated Live TV, YouTube, VOD, Shorts, Radio FM, and Podcast streams."
+    },
+    "/users/{userId}/personal_streams/{streamId}": {
+      "schema": { "$ref": "#/entities/StreamContent" },
+      "description": "User-owned custom stream library."
+    },
+    "/users/{userId}/favorites/{streamId}": {
+      "schema": { "$ref": "#/entities/UserFavorite" },
+      "description": "User favorites synced across devices."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferencesDoc" },
+      "description": "User playback, safe-viewing, and daily habit streak settings."
+    },
+    "/users/{userId}/watch_history/{streamId}": {
+      "schema": { "$ref": "#/entities/WatchHistoryDoc" },
+      "description": "User watch history and cross-device playback resume positions."
+    },
+    "/users/{userId}/watchlists/{watchlistId}": {
+      "schema": { "$ref": "#/entities/WatchlistDoc" },
+      "description": "User custom watchlist collections."
+    },
+    "/users/{userId}/ratings/{streamId}": {
+      "schema": { "$ref": "#/entities/UserRatingDoc" },
+      "description": "User personal ratings and watch diary notes per stream."
+    },
+    "/media_reviews/{streamId}": {
+      "schema": { "$ref": "#/entities/MediaReviewAggregate" },
+      "description": "Public consensus rollup metrics for a title."
+    },
+    "/media_reviews/{streamId}/reviews/{userId}": {
+      "schema": { "$ref": "#/entities/MediaReviewEntry" },
+      "description": "Public community movie/series review document owned by reviewer."
+    },
+    "/media_reviews/{streamId}/reviews/{reviewOwnerId}/votes/{voterUid}": {
+      "schema": { "$ref": "#/entities/MediaReviewVote" },
+      "description": "Zero-trust per-voter helpful upvote record."
+    },
+    "/study_groups/{groupId}": {
+      "schema": { "$ref": "#/entities/StudyGroupRoom" },
+      "description": "Public or invite co-study rooms with synced Pomodoro timers."
+    },
+    "/study_groups/{groupId}/members/{userId}": {
+      "schema": { "$ref": "#/entities/StudyGroupMember" },
+      "description": "Study room member goals and streaks."
+    },
+    "/study_groups/{groupId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/StudyGroupNote" },
+      "description": "Timestamped shared notes inside a study room."
+    }
+  }
+}
