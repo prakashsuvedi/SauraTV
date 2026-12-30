@@ -294,7 +294,7 @@ class GlobalFreeMediaAndRadarService(
             category = "Sci-Fi",
             streamUrl = "https://www.youtube.com/watch?v=6-4K00Hb1x0",
             lyngsatPageUrl = "https://www.youtube.com/watch?v=6-4K00Hb1x0",
-            logoUrl = "https://i.ytimg.com/vi/6-4K00Hb1x0/hqdefault.jpg",
+            logoUrl = "",
             language = "English",
             audioLanguages = "Russian,English Subtitles",
             maturityRating = MaturityRating.PG.code,

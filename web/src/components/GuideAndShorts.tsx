@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { Bell, ChevronDown, ChevronUp, Clock, Play, Tv } from "lucide-react";
+import { Bell, ChevronDown, ChevronUp, Clock, Play, Search, Tv } from "lucide-react";
 import type { CatalogItem, EpgProgram, ReminderItem } from "../types";
 import { apiUrl, isBackendProxyLikelyAvailable } from "../services/apiClient";
-import { buildFallbackThumbnail, buildYouTubeEmbedUrl, extractYouTubeVideoId } from "../services/streamUtils";
+import { buildYouTubeEmbedUrl, extractYouTubeVideoId } from "../services/streamUtils";
+import { SmartMediaImage } from "./SmartMediaImage";
 
 interface GuideViewProps {
   channels: CatalogItem[];
@@ -20,74 +21,127 @@ export function LiveGuideView({
   onToggleReminder,
 }: GuideViewProps) {
   const [filterCat, setFilterCat] = useState("ALL");
+  const [filterCountry, setFilterCountry] = useState("ALL");
+  const [localQuery, setLocalQuery] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(50);
   const nowMs = Date.now();
 
-  const liveChannels = useMemo(() => {
-    const base = channels.filter((c) => c.sourceType === "LIVE_TV");
-    if (filterCat === "ALL") return base.slice(0, 60);
-    return base.filter((c) => c.category.toLowerCase() === filterCat.toLowerCase()).slice(0, 60);
-  }, [channels, filterCat]);
+  const allLive = useMemo(
+    () => channels.filter((c) => c.sourceType === "LIVE_TV"),
+    [channels]
+  );
 
-  const categories = ["ALL", "News", "Entertainment", "Sports", "Music", "Devotional"];
+  const filteredLive = useMemo(() => {
+    const q = localQuery.trim().toLowerCase();
+    return allLive.filter((ch) => {
+      const catOk =
+        filterCat === "ALL" || ch.category.toLowerCase() === filterCat.toLowerCase();
+      const countryOk =
+        filterCountry === "ALL" ||
+        (filterCountry === "NP" &&
+          (ch.countryCode === "np" || ch.language.toLowerCase().includes("nepali"))) ||
+        (filterCountry === "IN" && ch.countryCode === "in") ||
+        (filterCountry === "US" && ch.countryCode === "us") ||
+        (filterCountry === "GB" && ch.countryCode === "gb") ||
+        (filterCountry === "GL" && ch.countryCode === "gl");
+      const qOk =
+        !q ||
+        `${ch.name} ${ch.category} ${ch.language} ${ch.countryName}`.toLowerCase().includes(q);
+      return catOk && countryOk && qOk;
+    });
+  }, [allLive, filterCat, filterCountry, localQuery]);
+
+  const displayedLive = filteredLive.slice(0, visibleLimit);
+  const categories = ["ALL", "News", "Entertainment", "Sports", "Movies", "Music", "Devotional", "Kids"];
+  const countries = [
+    { code: "ALL", label: "All Regions" },
+    { code: "NP", label: "🇳🇵 Nepal" },
+    { code: "IN", label: "🇮🇳 India" },
+    { code: "US", label: "🇺🇸 USA" },
+    { code: "GB", label: "🇬🇧 UK" },
+    { code: "GL", label: "🌐 Global" },
+  ];
   const reminderIds = useMemo(() => new Set(reminders.map((r) => r.programId)), [reminders]);
 
   return (
     <div className="page-container">
-      <div className="section-header">
+      <div className="section-header" style={{ alignItems: "flex-start" }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 26 }}>Live TV & XMLTV Program Guide</h1>
+          <h1 style={{ margin: 0, fontSize: 28 }}>Live TV & Program Guide</h1>
           <p style={{ margin: "4px 0 0", color: "var(--text-muted)", fontSize: 14 }}>
-            Real-time broadcast schedule with live progress and one-click desktop alerts.
+            Showing {displayedLive.length} of {filteredLive.length} verified Live TV channels ({allLive.length} total available).
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {categories.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              className={`pill-btn ${filterCat === cat ? "primary" : ""}`}
-              onClick={() => setFilterCat(cat)}
-            >
-              {cat}
-            </button>
-          ))}
+        <div className="search-box" style={{ maxWidth: 300 }}>
+          <Search size={15} color="var(--text-muted)" />
+          <input
+            type="search"
+            value={localQuery}
+            onChange={(e) => {
+              setLocalQuery(e.target.value);
+              setVisibleLimit(50);
+            }}
+            placeholder="Filter guide channels..."
+          />
         </div>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        {liveChannels.map((ch) => {
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+        {countries.map((c) => (
+          <button
+            key={c.code}
+            type="button"
+            className={`pill-btn compact ${filterCountry === c.code ? "primary" : ""}`}
+            onClick={() => {
+              setFilterCountry(c.code);
+              setVisibleLimit(50);
+            }}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 18 }}>
+        {categories.map((cat) => (
+          <button
+            key={cat}
+            type="button"
+            className={`pill-btn compact ${filterCat === cat ? "primary" : ""}`}
+            onClick={() => {
+              setFilterCat(cat);
+              setVisibleLimit(50);
+            }}
+          >
+            {cat}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {displayedLive.map((ch) => {
           const chProgs = programs.filter((p) => p.channelId === ch.id).slice(0, 3);
           return (
-            <div
-              key={ch.id}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "minmax(210px, 260px) 1fr",
-                gap: 14,
-                background: "var(--surface)",
-                border: "1px solid var(--border)",
-                borderRadius: 14,
-                padding: 14,
-                alignItems: "center",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <img
-                  src={ch.logoUrl || buildFallbackThumbnail(ch.name, ch.category)}
-                  alt={ch.name}
-                  style={{ width: 64, height: 42, objectFit: "cover", borderRadius: 8 }}
-                />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <div key={ch.id} className="guide-row-card">
+              <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                <div className="guide-logo-plate">
+                  <SmartMediaImage
+                    src={ch.logoUrl}
+                    alt={ch.name}
+                    category={ch.category}
+                    aspectClass="WIDESCREEN_16_9"
+                  />
+                </div>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="card-title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {ch.name}
                   </div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    {ch.flagEmoji} {ch.language}
+                  <div className="card-meta" style={{ marginTop: 2 }}>
+                    {ch.flagEmoji} {ch.language} • {ch.category}
                   </div>
                   <button
                     type="button"
-                    className="pill-btn primary"
-                    style={{ marginTop: 6, padding: "4px 10px", fontSize: 12 }}
+                    className="pill-btn primary compact"
+                    style={{ marginTop: 7 }}
                     onClick={() => onPlayChannel(ch)}
                   >
                     <Tv size={12} /> Watch Live
@@ -95,16 +149,18 @@ export function LiveGuideView({
                 </div>
               </div>
 
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                  gap: 10,
-                }}
-              >
+              <div className="guide-slots-grid">
                 {chProgs.length === 0 ? (
-                  <div style={{ color: "var(--text-muted)", fontSize: 13 }}>
-                    24/7 Live Feed • {ch.description || ch.category}
+                  <div className="guide-slot-card now">
+                    <div className="guide-slot-head live">
+                      <span className="live-dot" /> ON NOW • 24/7
+                    </div>
+                    <div style={{ fontWeight: 600, fontSize: 13, marginTop: 4 }}>
+                      {ch.name} Live Stream
+                    </div>
+                    <div className="card-meta" style={{ marginTop: 3 }}>
+                      {ch.countryName} • {ch.qualityLabel}
+                    </div>
                   </div>
                 ) : (
                   chProgs.map((prog) => {
@@ -113,7 +169,7 @@ export function LiveGuideView({
                       ? Math.min(
                           100,
                           Math.max(
-                            4,
+                            6,
                             ((nowMs - prog.startTimeMillis) /
                               Math.max(1, prog.endTimeMillis - prog.startTimeMillis)) *
                               100
@@ -127,27 +183,10 @@ export function LiveGuideView({
                     const reminded = reminderIds.has(prog.id);
 
                     return (
-                      <div
-                        key={prog.id}
-                        style={{
-                          padding: 10,
-                          borderRadius: 10,
-                          background: "var(--surface-elevated)",
-                          border: `1px solid ${isNow ? "var(--accent)" : "var(--border)"}`,
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            fontSize: 11,
-                            color: isNow ? "var(--accent)" : "var(--text-muted)",
-                            fontWeight: 700,
-                          }}
-                        >
-                          <span className="tabular-nums">
-                            <Clock size={11} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                      <div key={prog.id} className={`guide-slot-card ${isNow ? "now" : ""}`}>
+                        <div className={`guide-slot-head ${isNow ? "live" : ""}`}>
+                          <span className="tabular-nums" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                            {isNow ? <span className="live-dot" /> : <Clock size={11} />}
                             {isNow ? "ON NOW" : timeStr}
                           </span>
                           {!isNow && (
@@ -185,6 +224,18 @@ export function LiveGuideView({
           );
         })}
       </div>
+
+      {filteredLive.length > visibleLimit && (
+        <div style={{ textAlign: "center", marginTop: 22 }}>
+          <button
+            type="button"
+            className="pill-btn primary"
+            onClick={() => setVisibleLimit((n) => n + 60)}
+          >
+            Load More Channels ({filteredLive.length - visibleLimit} remaining)
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -201,7 +252,8 @@ export function ShortsFeedView({ shorts, onOpenPlayer }: ShortsViewProps) {
   if (!current) {
     return (
       <div className="page-container">
-        <p style={{ color: "var(--text-muted)" }}>No short reels available in catalog.</p>
+        <h2>Short Reels</h2>
+        <p style={{ color: "var(--text-muted)" }}>No short clips available right now.</p>
       </div>
     );
   }
@@ -209,28 +261,28 @@ export function ShortsFeedView({ shorts, onOpenPlayer }: ShortsViewProps) {
   const ytId = extractYouTubeVideoId(current.streamUrl);
 
   return (
-    <div className="page-container" style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-      <div className="section-header" style={{ width: "100%", maxWidth: 520 }}>
-        <h1 style={{ margin: 0, fontSize: 24 }}>SauraTV Reels & Shorts</h1>
-        <span style={{ fontSize: 13, color: "var(--text-muted)" }} className="tabular-nums">
-          {activeIndex + 1} / {shorts.length}
-        </span>
+    <div
+      className="page-container"
+      style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16 }}
+    >
+      <div style={{ textAlign: "center" }}>
+        <h1 style={{ margin: 0, fontSize: 24 }}>Reels & Bite-Size Clips</h1>
+        <p style={{ margin: "4px 0 0", color: "var(--text-muted)", fontSize: 13 }}>
+          Short entertainment clips only — courses and full movies stay in their own tabs.
+        </p>
       </div>
 
       <div
         style={{
-          width: "100%",
-          maxWidth: 420,
+          position: "relative",
+          width: "min(410px, 100%)",
           aspectRatio: "9 / 16",
           maxHeight: "74vh",
-          background: "#030712",
-          borderRadius: 22,
-          border: "1px solid var(--border)",
+          borderRadius: 24,
           overflow: "hidden",
-          position: "relative",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
+          border: "1px solid var(--border)",
+          background: "#02050d",
+          boxShadow: "0 20px 44px rgba(0,0,0,0.6)",
         }}
       >
         {ytId ? (
@@ -261,52 +313,45 @@ export function ShortsFeedView({ shorts, onOpenPlayer }: ShortsViewProps) {
         <div
           style={{
             position: "absolute",
-            right: 12,
-            top: "50%",
-            transform: "translateY(-50%)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            padding: 18,
+            background: "linear-gradient(180deg, transparent, rgba(2,6,18,0.94))",
+            pointerEvents: "none",
           }}
         >
-          <button
-            type="button"
-            className="pill-btn"
-            aria-label="Previous reel"
-            onClick={() => setActiveIndex((i) => (i - 1 + shorts.length) % shorts.length)}
-          >
-            <ChevronUp size={18} />
-          </button>
-          <button
-            type="button"
-            className="pill-btn"
-            aria-label="Next reel"
-            onClick={() => setActiveIndex((i) => (i + 1) % shorts.length)}
-          >
-            <ChevronDown size={18} />
-          </button>
+          <span className="badge quality">{current.language} • {current.category}</span>
+          <h3 style={{ margin: "8px 0 4px", fontSize: 18 }}>{current.name}</h3>
+          <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)" }}>
+            {current.creatorHandle} • Clip {activeIndex + 1} of {shorts.length}
+          </p>
         </div>
       </div>
 
-      <div
-        style={{
-          width: "100%",
-          maxWidth: 420,
-          marginTop: 12,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 10,
-        }}
-      >
-        <div>
-          <div style={{ fontWeight: 700 }}>{current.name}</div>
-          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-            {current.creatorHandle} • {current.language}
-          </div>
-        </div>
-        <button type="button" className="pill-btn primary" onClick={() => onOpenPlayer(current)}>
-          <Play size={14} /> Theater
+      <div style={{ display: "flex", gap: 10 }}>
+        <button
+          type="button"
+          className="pill-btn"
+          onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
+          disabled={activeIndex === 0}
+        >
+          <ChevronUp size={16} /> Previous
+        </button>
+        <button
+          type="button"
+          className="pill-btn primary"
+          onClick={() => onOpenPlayer(current)}
+        >
+          <Play size={14} /> Full Player
+        </button>
+        <button
+          type="button"
+          className="pill-btn"
+          onClick={() => setActiveIndex((i) => Math.min(shorts.length - 1, i + 1))}
+          disabled={activeIndex >= shorts.length - 1}
+        >
+          Next <ChevronDown size={16} />
         </button>
       </div>
     </div>

@@ -15,6 +15,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { SmartMediaImage } from "./SmartMediaImage";
 import type { CatalogItem, UserRating } from "../types";
 import { isBackendProxyLikelyAvailable } from "../services/apiClient";
 import {
@@ -596,16 +597,17 @@ export function UnifiedPlayer({
                     if (e.key === "Enter") onPlayItem(sim);
                   }}
                 >
-                  <div className="thumb-wrap">
-                    <img
-                      src={sim.logoUrl || buildFallbackThumbnail(sim.name, sim.category)}
+                  <div className="thumb-wrap ratio-wide">
+                    <SmartMediaImage
+                      src={sim.posterUrl || sim.logoUrl}
                       alt={sim.name}
-                      loading="lazy"
+                      category={sim.category}
+                      aspectClass="WIDESCREEN_16_9"
                     />
                   </div>
-                  <div style={{ padding: 10 }}>
-                    <div style={{ fontWeight: 600, fontSize: 13 }}>{sim.name}</div>
-                    <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                  <div className="card-body">
+                    <div className="card-title">{sim.name}</div>
+                    <div className="card-meta">
                       {sim.language} • {sim.category}
                     </div>
                   </div>

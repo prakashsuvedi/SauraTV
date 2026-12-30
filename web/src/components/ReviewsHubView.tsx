@@ -8,7 +8,8 @@ import type {
   UserRating,
   VerdictTag,
 } from "../types";
-import { buildFallbackThumbnail, normalizeArtworkUrl } from "../services/streamUtils";
+import { normalizeArtworkUrl } from "../services/streamUtils";
+import { SmartMediaImage } from "./SmartMediaImage";
 
 interface ReviewsHubViewProps {
   recentPositiveMovies: CatalogItem[];
@@ -224,17 +225,19 @@ export function ReviewsHubView({
           <h2 style={{ fontSize: 19, margin: "0 0 12px" }}>
             Consensus Leaderboard • Wide Positive Reviews (80%+)
           </h2>
-          <div className="rail-scroll">
+          <div className="rail-scroll wide-rail">
             {recentPositiveMovies.slice(0, 14).map((item) => {
               const agg = aggregates[item.id];
               const pct = agg?.positivePct ?? item.criticPositivePct ?? Math.min(98, Math.round(item.ratingScore * 20));
-              const poster =
-                normalizeArtworkUrl(item.posterUrl || item.logoUrl, "POSTER_2_3") ||
-                buildFallbackThumbnail(item.name, item.category, "POSTER_2_3");
               return (
                 <div key={item.id} className="media-card" onClick={() => onPlayItem(item)}>
-                  <div className="thumb-wrap ratio-poster">
-                    <img src={poster} alt={item.name} loading="lazy" />
+                  <div className="thumb-wrap ratio-wide">
+                    <SmartMediaImage
+                      src={item.posterUrl || item.logoUrl}
+                      alt={item.name}
+                      category={item.category}
+                      aspectClass="WIDESCREEN_16_9"
+                    />
                     <span className="badge verified" style={{ position: "absolute", top: 8, left: 8 }}>
                       {pct}% Positive
                     </span>

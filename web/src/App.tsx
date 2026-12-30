@@ -15,6 +15,9 @@ import {
   LogIn,
   LogOut,
   MessageSquare,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
   Plus,
   Radio,
@@ -33,8 +36,23 @@ import { AudioAndStoriesHub } from "./components/AudioAndStoriesHub";
 import { LiveGuideView, ShortsFeedView } from "./components/GuideAndShorts";
 import { ExploreAndAiView, KidsCornerView, StudioView } from "./components/KidsAndStudio";
 import { ReviewsHubView } from "./components/ReviewsHubView";
+import { SmartMediaImage } from "./components/SmartMediaImage";
 import { StudyGroupsView } from "./components/StudyGroupsView";
 import { UnifiedPlayer } from "./components/UnifiedPlayer";
+import {
+  buildCategoryLabel,
+  isAudioContent,
+  isCinemaMovieContent,
+  isKidsContent,
+  isLiveTvContent,
+  isRecentPositiveMovie,
+  isSeriesContent,
+  isShortsContent,
+  isSportsContent,
+  isStudyContent,
+  matchesCinemaSubTab,
+  type CinemaSubTab,
+} from "./services/contentClassifier";
 import {
   createStudyGroupCloud,
   isFirebaseWebConfigured,
@@ -66,11 +84,6 @@ import {
   isStaticPagesHost,
   setBackendProxyAvailable,
 } from "./services/apiClient";
-import {
-  buildFallbackThumbnail,
-  normalizeArtworkUrl,
-  resolveMediaAspectClass,
-} from "./services/streamUtils";
 import type {
   CatalogItem,
   CuratedMovieRanking,
@@ -101,6 +114,7 @@ const STORAGE_KEYS = {
   prefs: "sauratv_user_prefs",
   reminders: "sauratv_reminders",
   habit: "sauratv_daily_habit",
+  sidebarCollapsed: "sauratv_sidebar_collapsed",
 };
 
 const DEFAULT_PREFS: UserPreferences = {
@@ -214,9 +228,17 @@ function aspectToCss(aspect: MediaAspectClass): string {
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>("HOME");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() =>
+    readStorage<boolean>(STORAGE_KEYS.sidebarCollapsed, false)
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedLangFilter, setSelectedLangFilter] = useState<string>("ALL");
+  const [cinemaSubTab, setCinemaSubTab] = useState<CinemaSubTab>("ALL");
   const [cinemaEraFilter, setCinemaEraFilter] = useState<"ALL" | "2020s" | "2010s" | "CLASSIC">("ALL");
+  const [liveRegionFilter, setLiveRegionFilter] = useState<string>("ALL");
+  const [liveCategoryFilter, setLiveCategoryFilter] = useState<string>("ALL");
+  const [liveVisibleLimit, setLiveVisibleLimit] = useState<number>(96);
+  const [audioInitialSubTab, setAudioInitialSubTab] = useState<"RADIO" | "PODCASTS" | "STORIES">("RADIO");
   const [radarKindFilter, setRadarKindFilter] = useState<"ALL" | "MOVIE" | "SERIES">("ALL");
 
   const [baseCatalog, setBaseCatalog] = useState<CatalogItem[]>([]);
@@ -312,6 +334,16 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.habit, JSON.stringify(habitStats));
   }, [habitStats]);
+
+  // Persist collapsible sidebar preference
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.sidebarCollapsed, JSON.stringify(sidebarCollapsed));
+  }, [sidebarCollapsed]);
+
+  // Reset Live TV pagination when filters change
+  useEffect(() => {
+    setLiveVisibleLimit(96);
+  }, [liveRegionFilter, liveCategoryFilter, selectedLangFilter, searchQuery]);
 
   // Initial server catalog, Free World Vaults, Release Radar & EPG load
   // Automatically falls back to ./static-catalog.json on GitHub Pages static hosting.
@@ -539,7 +571,14 @@ export function App() {
 
   const heroItems = useMemo(() => {
     const featured = visibleCatalog
-      .filter((c) => c.isFeatured && (c.sourceType === "VOD" || c.sourceType === "LIVE_TV" || c.sourceType === "YOUTUBE"))
+      .filter(
+        (c) =>
+          c.isFeatured &&
+          !isStudyContent(c) &&
+          !isAudioContent(c) &&
+          !isShortsContent(c) &&
+          (c.sourceType === "VOD" || c.sourceType === "YOUTUBE" || c.sourceType === "LIVE_TV")
+      )
       .sort((a, b) => b.ratingScore - a.ratingScore);
     return featured.slice(0, 8);
   }, [visibleCatalog]);
@@ -561,74 +600,92 @@ export function App() {
   }, [watchHistory, catalogById]);
 
   const liveTvItems = useMemo(
-    () => visibleCatalog.filter((c) => c.sourceType === "LIVE_TV" && c.category !== "Sports"),
+    () => visibleCatalog.filter((c) => isLiveTvContent(c) && !isSportsContent(c)),
     [visibleCatalog]
   );
 
   const sportsItems = useMemo(
     () =>
       visibleCatalog.filter(
-        (c) => c.category.toLowerCase().includes("sport") || c.genresCsv.toLowerCase().includes("sport")
+        (c) => isSportsContent(c) && !isStudyContent(c) && !isAudioContent(c)
       ),
     [visibleCatalog]
   );
 
-  const cinemaItems = useMemo(() => {
+  const filteredLiveChannels = useMemo(() => {
+    const combined = [...liveTvItems, ...sportsItems];
+    return combined.filter((ch) => {
+      if (liveRegionFilter !== "ALL") {
+        const code = (ch.countryCode || "").toUpperCase();
+        if (liveRegionFilter === "GL") {
+          if (["NP", "IN", "US", "GB"].includes(code)) return false;
+        } else if (code !== liveRegionFilter) {
+          return false;
+        }
+      }
+      if (liveCategoryFilter !== "ALL") {
+        const cat = `${ch.category} ${ch.genresCsv}`.toLowerCase();
+        if (!cat.includes(liveCategoryFilter.toLowerCase())) return false;
+      }
+      return true;
+    });
+  }, [liveTvItems, sportsItems, liveRegionFilter, liveCategoryFilter]);
+
+  const allPlayableCinemaMovies = useMemo(() => {
     return visibleCatalog
-      .filter((c) => c.sourceType === "VOD" || (c.sourceType === "YOUTUBE" && !c.genresCsv.toLowerCase().includes("shorts")))
+      .filter((c) => isCinemaMovieContent(c))
+      .sort((a, b) => b.ratingScore - a.ratingScore);
+  }, [visibleCatalog]);
+
+  const cinemaItems = useMemo(() => {
+    const baseList =
+      cinemaSubTab === "RANKINGS"
+        ? allPlayableCinemaMovies
+        : visibleCatalog.filter((c) => matchesCinemaSubTab(c, cinemaSubTab));
+    return baseList
       .filter((c) => {
         if (cinemaEraFilter === "2020s") return c.releaseYear >= 2020;
         if (cinemaEraFilter === "2010s") return c.releaseYear >= 2010 && c.releaseYear < 2020;
-        if (cinemaEraFilter === "CLASSIC") return c.releaseYear < 2010;
+        if (cinemaEraFilter === "CLASSIC") return c.releaseYear > 0 && c.releaseYear < 2010;
         return true;
       })
-      .sort((a, b) => b.ratingScore - a.ratingScore);
-  }, [visibleCatalog, cinemaEraFilter]);
+      .sort((a, b) => {
+        if (b.ratingScore !== a.ratingScore) return b.ratingScore - a.ratingScore;
+        return b.releaseYear - a.releaseYear;
+      });
+  }, [visibleCatalog, allPlayableCinemaMovies, cinemaSubTab, cinemaEraFilter]);
 
   const seriesItems = useMemo(
-    () => visibleCatalog.filter((c) => Boolean(c.seriesId)),
+    () => visibleCatalog.filter((c) => isSeriesContent(c)),
     [visibleCatalog]
   );
 
   const kidsItems = useMemo(
-    () =>
-      allCatalog.filter(
-        (c) =>
-          (c.maturityRating === "G" || c.maturityRating === "PG") &&
-          (c.category.toLowerCase().includes("comedy") ||
-            c.category.toLowerCase().includes("kids") ||
-            c.genresCsv.toLowerCase().includes("family") ||
-            c.name.toLowerCase().includes("mr bean") ||
-            c.name.toLowerCase().includes("motu"))
-      ),
+    () => allCatalog.filter((c) => c.healthStatus !== "QUARANTINED" && isKidsContent(c)),
     [allCatalog]
   );
 
   const shortsItems = useMemo(
     () =>
-      allCatalog.filter(
-        (c) => c.sourceType === "TIKTOK" || c.genresCsv.toLowerCase().includes("shorts") || c.sourceType === "YOUTUBE"
-      ).slice(0, 40),
+      allCatalog
+        .filter((c) => c.healthStatus !== "QUARANTINED" && isShortsContent(c))
+        .slice(0, 48),
     [allCatalog]
   );
 
   const radioStations = useMemo(
-    () => allCatalog.filter((c) => c.sourceType === "RADIO_FM"),
+    () => allCatalog.filter((c) => c.healthStatus !== "QUARANTINED" && c.sourceType === "RADIO_FM"),
     [allCatalog]
   );
 
   const podcasts = useMemo(
-    () => allCatalog.filter((c) => c.sourceType === "PODCAST"),
+    () => allCatalog.filter((c) => c.healthStatus !== "QUARANTINED" && c.sourceType === "PODCAST"),
     [allCatalog]
   );
 
   const recentPositiveMovies = useMemo(() => {
     return visibleCatalog
-      .filter((c) => c.sourceType === "VOD" || (c.sourceType === "YOUTUBE" && !c.category.toLowerCase().includes("study")))
-      .filter((c) => {
-        const pct = c.criticPositivePct ?? Math.round(c.ratingScore * 20);
-        return pct >= 80 || c.editorialSlot === "RECENT_POSITIVE";
-      })
+      .filter((c) => isRecentPositiveMovie(c))
       .sort((a, b) => {
         const aPin = a.editorialSlot === "RECENT_POSITIVE" ? 1 : 0;
         const bPin = b.editorialSlot === "RECENT_POSITIVE" ? 1 : 0;
@@ -639,15 +696,7 @@ export function App() {
   }, [visibleCatalog]);
 
   const openStudyCourses = useMemo(() => {
-    return allCatalog.filter(
-      (c) =>
-        c.healthStatus !== "QUARANTINED" &&
-        (c.category.toLowerCase().includes("study") ||
-          c.sourceOrigin.includes("MIT") ||
-          c.sourceOrigin.includes("NPTEL") ||
-          c.sourceOrigin.includes("NASA") ||
-          c.editorialSlot === "STUDY_FEATURED")
-    );
+    return allCatalog.filter((c) => c.healthStatus !== "QUARANTINED" && isStudyContent(c));
   }, [allCatalog]);
 
   const mergedReviews = useMemo(() => {
@@ -784,28 +833,57 @@ export function App() {
     }
   };
 
-  const renderUniformThumb = (item: CatalogItem, customBadge?: string) => {
-    const aspect = item.mediaAspectClass || resolveMediaAspectClass(item.sourceType);
+  const renderUniformThumb = (
+    item: CatalogItem,
+    customBadge?: string,
+    forcedAspect?: MediaAspectClass
+  ) => {
+    // Enforce uniform card aspect ratios inside every grid & rail so rows never stretch unevenly.
+    const defaultAspect: MediaAspectClass =
+      item.sourceType === "RADIO_FM" || item.sourceType === "PODCAST"
+        ? "SQUARE_1_1"
+        : item.sourceType === "TIKTOK"
+        ? "VERTICAL_9_16"
+        : "WIDESCREEN_16_9";
+    const aspect = forcedAspect || defaultAspect;
     const ratioClass = aspectToCss(aspect);
-    const art =
-      normalizeArtworkUrl(item.posterUrl || item.logoUrl, aspect) ||
-      buildFallbackThumbnail(item.name, item.category, aspect);
+    const rawArt = item.posterUrl || item.logoUrl;
+    const label = customBadge || (item.sourceType === "LIVE_TV" ? "LIVE" : item.qualityLabel);
+
     return (
       <div className={`thumb-wrap ${ratioClass}`}>
         {item.sourceType === "LIVE_TV" ? (
           <div className="live-stage-plate">
             <div className="live-logo-pill">
-              <img src={art} alt={item.name} loading="lazy" />
+              <SmartMediaImage
+                src={rawArt}
+                alt={item.name}
+                category={item.category}
+                aspectClass="WIDESCREEN_16_9"
+              />
             </div>
           </div>
         ) : (
-          <img src={art} alt={item.name} loading="lazy" />
+          <SmartMediaImage
+            src={rawArt}
+            alt={item.name}
+            category={buildCategoryLabel(item)}
+            aspectClass={aspect}
+          />
         )}
+        <div className="thumb-play-overlay" aria-hidden="true">
+          <div className="thumb-play-circle">
+            <Play size={18} fill="currentColor" />
+          </div>
+        </div>
         <span
           className={`badge ${item.sourceType === "LIVE_TV" ? "live" : "quality"}`}
-          style={{ position: "absolute", top: 8, left: 8 }}
+          style={{ position: "absolute", top: 8, left: 8, zIndex: 2 }}
         >
-          {customBadge || (item.sourceType === "LIVE_TV" ? "LIVE" : item.qualityLabel)}
+          {item.sourceType === "LIVE_TV" && (
+            <span className="live-dot" style={{ width: 6, height: 6, marginRight: 5 }} />
+          )}
+          {label}
         </span>
       </div>
     );
@@ -815,7 +893,7 @@ export function App() {
     title: string,
     items: CatalogItem[],
     seeAllTab?: NavTab,
-    railVariant: "default" | "wide" | "square" = "default"
+    railVariant: "default" | "wide" | "square" = "wide"
   ) => {
     if (items.length === 0) return null;
     const railClass =
@@ -823,13 +901,15 @@ export function App() {
         ? "rail-scroll wide-rail"
         : railVariant === "square"
         ? "rail-scroll square-rail"
-        : "rail-scroll";
+        : "rail-scroll wide-rail";
+    const cardAspect: MediaAspectClass =
+      railVariant === "square" ? "SQUARE_1_1" : "WIDESCREEN_16_9";
     return (
       <section>
         <div className="section-header">
           <h2 style={{ margin: 0, fontSize: 19 }}>{title}</h2>
           {seeAllTab && (
-            <button type="button" className="pill-btn" onClick={() => setActiveTab(seeAllTab)}>
+            <button type="button" className="pill-btn compact" onClick={() => setActiveTab(seeAllTab)}>
               View All
             </button>
           )}
@@ -849,21 +929,12 @@ export function App() {
                 if (e.key === "Enter") setActivePlayerItem(item);
               }}
             >
-              {renderUniformThumb(item)}
-              <div style={{ padding: 12 }}>
-                <div
-                  style={{
-                    fontWeight: 700,
-                    fontSize: 14,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {item.name}
-                </div>
-                <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-                  {item.flagEmoji} {item.language} • ★ {item.ratingScore.toFixed(1)}
+              {renderUniformThumb(item, undefined, cardAspect)}
+              <div className="card-body">
+                <div className="card-title">{item.name}</div>
+                <div className="card-meta">
+                  {item.flagEmoji} {item.language} • {buildCategoryLabel(item)} • ★{" "}
+                  {item.ratingScore.toFixed(1)}
                 </div>
               </div>
             </div>
@@ -873,26 +944,59 @@ export function App() {
     );
   };
 
-  const navItems: Array<{ id: NavTab; label: string; icon: typeof Home }> = kidsModeLocked
+  const navGroups: Array<{
+    label: string;
+    items: Array<{ id: NavTab; label: string; icon: typeof Home }>;
+  }> = kidsModeLocked
     ? [
-        { id: "KIDS", label: "Kids Corner", icon: Baby },
-        { id: "AUDIO_STORIES", label: "Bedtime Stories", icon: Radio },
+        {
+          label: "KIDS MODE",
+          items: [
+            { id: "KIDS", label: "Kids Corner", icon: Baby },
+            { id: "AUDIO_STORIES", label: "Bedtime Stories", icon: Moon },
+          ],
+        },
       ]
     : [
-        { id: "HOME", label: "Home", icon: Home },
-        { id: "LIVE_TV", label: "Live TV", icon: Tv },
-        { id: "GUIDE", label: "Live Guide", icon: Calendar },
-        { id: "CINEMA", label: "Cinema & Series", icon: Film },
-        { id: "REVIEWS", label: "Movie Reviews", icon: MessageSquare },
-        { id: "STUDY", label: "Study Lounge", icon: GraduationCap },
-        { id: "SHORTS", label: "Reels", icon: Flame },
-        { id: "AUDIO_STORIES", label: "Radio & Stories", icon: Radio },
-        { id: "KIDS", label: "Kids Corner", icon: Baby },
-        { id: "EXPLORE", label: "Explore & AI", icon: Compass },
-        { id: "WATCHLIST", label: "Watchlist", icon: Bookmark },
-        { id: "STUDIO", label: "Studio", icon: Sliders },
-        { id: "SETTINGS", label: "Settings", icon: SettingsIcon },
+        {
+          label: "DISCOVER",
+          items: [
+            { id: "HOME", label: "Home", icon: Home },
+            { id: "LIVE_TV", label: "Live TV", icon: Tv },
+            { id: "GUIDE", label: "Live Guide", icon: Calendar },
+            { id: "CINEMA", label: "Cinema & Series", icon: Film },
+            { id: "SHORTS", label: "Reels", icon: Flame },
+          ],
+        },
+        {
+          label: "COMMUNITY",
+          items: [
+            { id: "REVIEWS", label: "Movie Reviews", icon: MessageSquare },
+            { id: "STUDY", label: "Study Lounge", icon: GraduationCap },
+            { id: "AUDIO_STORIES", label: "Radio & Stories", icon: Radio },
+            { id: "KIDS", label: "Kids Corner", icon: Baby },
+          ],
+        },
+        {
+          label: "LIBRARY",
+          items: [
+            { id: "EXPLORE", label: "Explore & AI", icon: Compass },
+            { id: "WATCHLIST", label: "Watchlist", icon: Bookmark },
+          ],
+        },
+        {
+          label: "MANAGE",
+          items: [
+            { id: "STUDIO", label: "Studio", icon: Sliders },
+            { id: "SETTINGS", label: "Settings", icon: SettingsIcon },
+          ],
+        },
       ];
+
+  const flatNavItems = useMemo(
+    () => navGroups.flatMap((g) => g.items),
+    [kidsModeLocked]
+  );
 
   const activePlayerNextEpisode = useMemo(() => {
     if (!activePlayerItem?.seriesId) return null;
@@ -905,38 +1009,66 @@ export function App() {
 
   const activePlayerSimilar = useMemo(() => {
     if (!activePlayerItem) return [];
+    const activeIsStudy = isStudyContent(activePlayerItem);
     return allCatalog
       .filter(
         (c) =>
           c.id !== activePlayerItem.id &&
+          c.healthStatus !== "QUARANTINED" &&
+          isStudyContent(c) === activeIsStudy &&
           (c.category === activePlayerItem.category || c.language === activePlayerItem.language)
       )
       .slice(0, 8);
   }, [activePlayerItem, allCatalog]);
 
   return (
-    <div className="app-shell">
-      {/* Desktop Navigation Rail */}
+    <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
+      {/* Collapsible Desktop Navigation Sidebar */}
       <aside className="nav-rail" aria-label="Main navigation">
         <div className="brand-lockup">
-          <img src="./sauratv-logo.png" alt="SauraTV Logo" className="brand-logo" />
+          <img
+            src="./sauratv-logo.png"
+            alt="SauraTV Logo"
+            className="brand-logo"
+            onClick={() => setActiveTab(kidsModeLocked ? "KIDS" : "HOME")}
+          />
+          <button
+            type="button"
+            className="sidebar-toggle-btn"
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </button>
         </div>
-        {navItems.map((nav) => {
-          const Icon = nav.icon;
-          return (
-            <button
-              key={nav.id}
-              type="button"
-              className={`nav-btn ${activeTab === nav.id ? "active" : ""}`}
-              onClick={() => {
-                if (nav.id === "KIDS") setKidsModeLocked(true);
-                setActiveTab(nav.id);
-              }}
-            >
-              <Icon size={17} /> {nav.label}
-            </button>
-          );
-        })}
+        {navGroups.map((group) => (
+          <div key={group.label} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            <div className="nav-section-label">{group.label}</div>
+            {group.items.map((nav) => {
+              const Icon = nav.icon;
+              return (
+                <button
+                  key={nav.id}
+                  type="button"
+                  title={sidebarCollapsed ? nav.label : undefined}
+                  aria-label={nav.label}
+                  className={`nav-btn ${activeTab === nav.id ? "active" : ""}`}
+                  onClick={() => {
+                    if (nav.id === "KIDS") setKidsModeLocked(true);
+                    if (nav.id === "AUDIO_STORIES" && kidsModeLocked) {
+                      setAudioInitialSubTab("STORIES");
+                    }
+                    setActiveTab(nav.id);
+                  }}
+                >
+                  <Icon size={18} />
+                  <span className="nav-btn-label">{nav.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </aside>
 
       {/* Main Content */}
@@ -954,16 +1086,18 @@ export function App() {
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            {(["ALL", "Nepali", "Hindi", "English"] as const).map((lang) => (
-              <button
-                key={lang}
-                type="button"
-                className={`pill-btn ${selectedLangFilter === lang ? "primary" : ""}`}
-                onClick={() => setSelectedLangFilter(lang)}
-              >
-                {lang}
-              </button>
-            ))}
+            <div className="segmented-control" role="group" aria-label="Language filter">
+              {(["ALL", "Nepali", "Hindi", "English"] as const).map((lang) => (
+                <button
+                  key={lang}
+                  type="button"
+                  className={`seg-btn ${selectedLangFilter === lang ? "active" : ""}`}
+                  onClick={() => setSelectedLangFilter(lang)}
+                >
+                  {lang}
+                </button>
+              ))}
+            </div>
 
             <span
               className="badge verified"
@@ -1046,12 +1180,12 @@ export function App() {
                   </div>
                 </div>
                 <div className="hero-media">
-                  <img
-                    src={
-                      normalizeArtworkUrl(activeHero.backdropUrl || activeHero.logoUrl, "WIDESCREEN_16_9") ||
-                      buildFallbackThumbnail(activeHero.name, activeHero.category, "WIDESCREEN_16_9")
-                    }
+                  <SmartMediaImage
+                    src={activeHero.backdropUrl || activeHero.posterUrl || activeHero.logoUrl}
                     alt={activeHero.name}
+                    category={buildCategoryLabel(activeHero)}
+                    aspectClass="WIDESCREEN_16_9"
+                    loading="eager"
                   />
                 </div>
               </section>
@@ -1077,6 +1211,16 @@ export function App() {
                 <button type="button" className="pill-btn primary" onClick={triggerInstantPlay}>
                   <Zap size={14} /> {continueWatchingItems[0] ? `Resume ${continueWatchingItems[0].item.name.slice(0, 18)}` : "One-Tap Instant Play"}
                 </button>
+                <button
+                  type="button"
+                  className="pill-btn"
+                  onClick={() => {
+                    setAudioInitialSubTab("STORIES");
+                    setActiveTab("AUDIO_STORIES");
+                  }}
+                >
+                  <Moon size={14} /> Bedtime Stories
+                </button>
                 <button type="button" className="pill-btn" onClick={() => setActiveTab("STUDY")}>
                   <GraduationCap size={14} /> Study Lounge
                 </button>
@@ -1087,7 +1231,7 @@ export function App() {
             </section>
 
             {catalogLoading && (
-              <p style={{ color: "var(--text-muted)" }}>Loading 9,400+ verified SauraTV streams...</p>
+              <p style={{ color: "var(--text-muted)" }}>Loading verified SauraTV streams...</p>
             )}
 
             {continueWatchingItems.length > 0 && (
@@ -1108,20 +1252,26 @@ export function App() {
                         onClick={() => setActivePlayerItem(item)}
                       >
                         <div className="thumb-wrap ratio-wide">
-                          <img
-                            src={
-                              normalizeArtworkUrl(item.logoUrl, "WIDESCREEN_16_9") ||
-                              buildFallbackThumbnail(item.name, item.category, "WIDESCREEN_16_9")
-                            }
+                          <SmartMediaImage
+                            src={item.posterUrl || item.logoUrl}
                             alt={item.name}
+                            category={buildCategoryLabel(item)}
+                            aspectClass="WIDESCREEN_16_9"
                           />
+                          <div className="thumb-play-overlay" aria-hidden="true">
+                            <div className="thumb-play-circle">
+                              <Play size={18} fill="currentColor" />
+                            </div>
+                          </div>
                         </div>
                         <div className="progress-bar-track">
                           <div className="progress-bar-fill" style={{ width: `${pct}%` }} />
                         </div>
-                        <div style={{ padding: 10 }}>
-                          <div style={{ fontWeight: 700, fontSize: 13 }}>{item.name}</div>
-                          <div style={{ fontSize: 11, color: "var(--accent-soft)" }}>{pct}% watched</div>
+                        <div className="card-body">
+                          <div className="card-title">{item.name}</div>
+                          <div className="card-meta" style={{ color: "var(--accent-soft)" }}>
+                            {pct}% watched
+                          </div>
                         </div>
                       </div>
                     );
@@ -1130,18 +1280,18 @@ export function App() {
               </section>
             )}
 
-            {/* Step 3: Recent Movies with Wide Positive Reviews (>= 80%, 2:3 uniform posters) */}
+            {/* Step 3: Recent Movies with Wide Positive Reviews (>= 80%, uniform 16:9) */}
             {recentPositiveMovies.length > 0 && (
               <section>
                 <div className="section-header">
                   <h2 style={{ margin: 0, fontSize: 19 }}>
                     Recent Movies • Wide Positive Reviews (80%+)
                   </h2>
-                  <button type="button" className="pill-btn" onClick={() => setActiveTab("REVIEWS")}>
+                  <button type="button" className="pill-btn compact" onClick={() => setActiveTab("REVIEWS")}>
                     Reviews Hub
                   </button>
                 </div>
-                <div className="rail-scroll">
+                <div className="rail-scroll wide-rail">
                   {recentPositiveMovies.slice(0, 16).map((item) => {
                     const pct = item.criticPositivePct ?? Math.min(98, Math.round(item.ratingScore * 20));
                     return (
@@ -1153,21 +1303,11 @@ export function App() {
                           setActivePlayerItem(item);
                         }}
                       >
-                        {renderUniformThumb(item, `${pct}% +`)}
-                        <div style={{ padding: 12 }}>
-                          <div
-                            style={{
-                              fontWeight: 700,
-                              fontSize: 14,
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {item.name}
-                          </div>
-                          <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-                            {item.releaseYear} • ★ {item.ratingScore.toFixed(1)}
+                        {renderUniformThumb(item, `${pct}% +`, "WIDESCREEN_16_9")}
+                        <div className="card-body">
+                          <div className="card-title">{item.name}</div>
+                          <div className="card-meta">
+                            {item.releaseYear} • {item.language} • ★ {item.ratingScore.toFixed(1)}
                           </div>
                         </div>
                       </div>
@@ -1177,7 +1317,7 @@ export function App() {
               </section>
             )}
 
-            {/* Step 4: Latest Movie & Series Releases Radar */}
+            {/* Step 4: Latest Movie & Series Releases Radar (uniform 2:3 posters) */}
             {radarItems.length > 0 && (
               <section>
                 <div className="section-header">
@@ -1187,7 +1327,7 @@ export function App() {
                       <button
                         key={k}
                         type="button"
-                        className={`pill-btn ${radarKindFilter === k ? "primary" : ""}`}
+                        className={`pill-btn compact ${radarKindFilter === k ? "primary" : ""}`}
                         onClick={() => setRadarKindFilter(k)}
                       >
                         {k === "ALL" ? "All" : k === "MOVIE" ? "Movies" : "Series"}
@@ -1200,9 +1340,6 @@ export function App() {
                     .filter((r) => radarKindFilter === "ALL" || r.mediaKind === radarKindFilter)
                     .slice(0, 16)
                     .map((radar) => {
-                      const poster =
-                        normalizeArtworkUrl(radar.posterUrl, "POSTER_2_3") ||
-                        buildFallbackThumbnail(radar.title, radar.platformTag, "POSTER_2_3");
                       return (
                         <div key={radar.id} className="media-card">
                           <div
@@ -1218,11 +1355,16 @@ export function App() {
                               }
                             }}
                           >
-                            <img src={poster} alt={radar.title} loading="lazy" />
-                            <span className="badge verified" style={{ position: "absolute", top: 8, left: 8 }}>
+                            <SmartMediaImage
+                              src={radar.posterUrl}
+                              alt={radar.title}
+                              category={radar.platformTag}
+                              aspectClass="POSTER_2_3"
+                            />
+                            <span className="badge verified" style={{ position: "absolute", top: 8, left: 8, zIndex: 2 }}>
                               {radar.positiveConsensusPct}%
                             </span>
-                            <span className="badge quality" style={{ position: "absolute", top: 8, right: 8 }}>
+                            <span className="badge quality" style={{ position: "absolute", top: 8, right: 8, zIndex: 2 }}>
                               {radar.mediaKind}
                             </span>
                           </div>
@@ -1385,20 +1527,102 @@ export function App() {
 
         {activeTab === "LIVE_TV" && (
           <div className="page-container">
-            <h1 style={{ margin: "0 0 14px", fontSize: 26 }}>Live TV & Global Broadcasts</h1>
-            <div className="media-grid wide-grid">
-              {liveTvItems.concat(sportsItems).slice(0, 120).map((ch) => (
-                <div key={ch.id} className="media-card" onClick={() => setActivePlayerItem(ch)}>
-                  {renderUniformThumb(ch, "LIVE")}
-                  <div style={{ padding: 12 }}>
-                    <div style={{ fontWeight: 700 }}>{ch.name}</div>
-                    <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                      {ch.flagEmoji} {ch.countryName} • {ch.category}
-                    </div>
-                  </div>
+            <div className="section-header" style={{ marginTop: 4 }}>
+              <div>
+                <h1 style={{ margin: 0, fontSize: 26 }}>Live TV & Global Broadcasts</h1>
+                <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 4 }}>
+                  Showing {Math.min(liveVisibleLimit, filteredLiveChannels.length)} of{" "}
+                  {filteredLiveChannels.length} live channels across Nepal, India, US, UK & World
                 </div>
+              </div>
+              <div className="segmented-control" role="group" aria-label="Region filter">
+                {(
+                  [
+                    ["ALL", "All"],
+                    ["NP", "Nepal"],
+                    ["IN", "India"],
+                    ["US", "USA"],
+                    ["GB", "UK"],
+                    ["GL", "Global"],
+                  ] as const
+                ).map(([code, label]) => (
+                  <button
+                    key={code}
+                    type="button"
+                    className={`seg-btn ${liveRegionFilter === code ? "active" : ""}`}
+                    onClick={() => setLiveRegionFilter(code)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 18 }}>
+              {[
+                "ALL",
+                "News",
+                "Sports",
+                "Entertainment",
+                "Movies",
+                "Music",
+                "Devotional",
+                "Kids",
+                "Comedy",
+                "Infotainment",
+              ].map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`pill-btn compact ${liveCategoryFilter === cat ? "primary" : ""}`}
+                  onClick={() => setLiveCategoryFilter(cat)}
+                >
+                  {cat}
+                </button>
               ))}
             </div>
+
+            {filteredLiveChannels.length === 0 ? (
+              <div
+                style={{
+                  padding: 36,
+                  textAlign: "center",
+                  background: "var(--surface)",
+                  border: "1px solid var(--border)",
+                  borderRadius: 16,
+                  color: "var(--text-muted)",
+                }}
+              >
+                No live channels match this filter yet. Try switching region or category to All.
+              </div>
+            ) : (
+              <>
+                <div className="media-grid wide-grid">
+                  {filteredLiveChannels.slice(0, liveVisibleLimit).map((ch) => (
+                    <div key={ch.id} className="media-card" onClick={() => setActivePlayerItem(ch)}>
+                      {renderUniformThumb(ch, "LIVE", "WIDESCREEN_16_9")}
+                      <div className="card-body">
+                        <div className="card-title">{ch.name}</div>
+                        <div className="card-meta">
+                          {ch.flagEmoji} {ch.countryName} • {ch.category}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {liveVisibleLimit < filteredLiveChannels.length && (
+                  <div style={{ display: "flex", justifyContent: "center", marginTop: 22 }}>
+                    <button
+                      type="button"
+                      className="pill-btn primary"
+                      onClick={() => setLiveVisibleLimit((n) => n + 96)}
+                    >
+                      Load More Channels ({filteredLiveChannels.length - liveVisibleLimit} remaining)
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
 
@@ -1414,14 +1638,19 @@ export function App() {
 
         {activeTab === "CINEMA" && (
           <div className="page-container">
-            <div className="section-header">
-              <h1 style={{ margin: 0, fontSize: 26 }}>Cinema, Series & Top 420 Rankings</h1>
-              <div style={{ display: "flex", gap: 8 }}>
+            <div className="section-header" style={{ marginTop: 4 }}>
+              <div>
+                <h1 style={{ margin: 0, fontSize: 26 }}>Cinema, Series & Top 420 Rankings</h1>
+                <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 4 }}>
+                  Curated films, series & documentaries only — university lectures live in Study Lounge.
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {(["ALL", "2020s", "2010s", "CLASSIC"] as const).map((era) => (
                   <button
                     key={era}
                     type="button"
-                    className={`pill-btn ${cinemaEraFilter === era ? "primary" : ""}`}
+                    className={`pill-btn compact ${cinemaEraFilter === era ? "primary" : ""}`}
                     onClick={() => setCinemaEraFilter(era)}
                   >
                     {era}
@@ -1429,37 +1658,125 @@ export function App() {
                 ))}
               </div>
             </div>
-            <div className="media-grid">
-              {cinemaItems.slice(0, 96).map((item) => (
-                <div key={item.id} className="media-card" onClick={() => setActivePlayerItem(item)}>
-                  {renderUniformThumb(item, `${item.releaseYear} • ${item.qualityLabel}`)}
-                  <div style={{ padding: 12 }}>
-                    <div style={{ fontWeight: 700, fontSize: 14 }}>{item.name}</div>
-                    <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-                      {item.language} • ★ {item.ratingScore.toFixed(1)}
-                    </div>
-                  </div>
-                </div>
-              ))}
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 18, alignItems: "center" }}>
+              <div className="segmented-control" role="tablist" aria-label="Cinema categories">
+                {(
+                  [
+                    ["ALL", "All Cinema"],
+                    ["MOVIES", "Movies"],
+                    ["SERIES", "Series"],
+                    ["DOCUMENTARIES", "Documentaries"],
+                    ["CLASSIC", "Classics"],
+                    ["RANKINGS", "Top 420 Rankings"],
+                  ] as Array<[CinemaSubTab, string]>
+                ).map(([tabId, label]) => (
+                  <button
+                    key={tabId}
+                    type="button"
+                    role="tab"
+                    aria-selected={cinemaSubTab === tabId}
+                    className={`seg-btn ${cinemaSubTab === tabId ? "active" : ""}`}
+                    onClick={() => setCinemaSubTab(tabId)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="pill-btn compact"
+                onClick={() => setActiveTab("STUDY")}
+              >
+                <GraduationCap size={13} /> Looking for MIT / NPTEL Lectures? Open Study Lounge
+              </button>
             </div>
 
-            {curatedRankings.length > 0 && (
+            {cinemaSubTab === "RANKINGS" ? (
+              <div className="media-grid">
+                {curatedRankings.map((r) => (
+                  <div
+                    key={r.id}
+                    className="media-card"
+                    style={{ padding: 14, gap: 6 }}
+                    onClick={() => {
+                      setSearchQuery(r.title);
+                      setActiveTab("EXPLORE");
+                    }}
+                  >
+                    <span className="badge verified" style={{ alignSelf: "flex-start" }}>
+                      #{r.bestRank} {r.primaryGenre}
+                    </span>
+                    <div className="card-title">{r.title} ({r.year})</div>
+                    <div className="card-meta">
+                      {r.languageBucket} • IMDb {r.imdbRating.toFixed(1)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : cinemaItems.length === 0 ? (
+              <div
+                style={{
+                  padding: 36,
+                  textAlign: "center",
+                  background: "var(--surface)",
+                  border: "1px solid var(--border)",
+                  borderRadius: 16,
+                  color: "var(--text-muted)",
+                }}
+              >
+                No titles match this category & era combination. Try choosing All Cinema or ALL eras.
+              </div>
+            ) : (
+              <div className="media-grid wide-grid">
+                {cinemaItems.slice(0, 96).map((item) => (
+                  <div key={item.id} className="media-card" onClick={() => setActivePlayerItem(item)}>
+                    {renderUniformThumb(
+                      item,
+                      `${item.releaseYear > 0 ? `${item.releaseYear} • ` : ""}${item.qualityLabel}`,
+                      "WIDESCREEN_16_9"
+                    )}
+                    <div className="card-body">
+                      <div className="card-title">{item.name}</div>
+                      <div className="card-meta">
+                        {item.language} • {buildCategoryLabel(item)} • ★ {item.ratingScore.toFixed(1)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {cinemaSubTab !== "RANKINGS" && curatedRankings.length > 0 && (
               <div style={{ marginTop: 32 }}>
-                <h2 style={{ fontSize: 20 }}>Critically Acclaimed Cinema Directory ({curatedRankings.length})</h2>
+                <div className="section-header">
+                  <h2 style={{ margin: 0, fontSize: 20 }}>
+                    Critically Acclaimed Cinema Directory ({curatedRankings.length})
+                  </h2>
+                  <button
+                    type="button"
+                    className="pill-btn compact"
+                    onClick={() => setCinemaSubTab("RANKINGS")}
+                  >
+                    Expand All
+                  </button>
+                </div>
                 <div className="rail-scroll">
                   {curatedRankings.slice(0, 24).map((r) => (
                     <div
                       key={r.id}
                       className="media-card"
-                      style={{ padding: 14 }}
+                      style={{ padding: 14, gap: 6 }}
                       onClick={() => {
                         setSearchQuery(r.title);
                         setActiveTab("EXPLORE");
                       }}
                     >
-                      <span className="badge verified">#{r.bestRank} {r.primaryGenre}</span>
-                      <div style={{ fontWeight: 700, marginTop: 8 }}>{r.title} ({r.year})</div>
-                      <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
+                      <span className="badge verified" style={{ alignSelf: "flex-start" }}>
+                        #{r.bestRank} {r.primaryGenre}
+                      </span>
+                      <div className="card-title">{r.title} ({r.year})</div>
+                      <div className="card-meta">
                         {r.languageBucket} • IMDb {r.imdbRating.toFixed(1)}
                       </div>
                     </div>
@@ -1473,7 +1790,7 @@ export function App() {
         {activeTab === "REVIEWS" && (
           <ReviewsHubView
             recentPositiveMovies={recentPositiveMovies}
-            allPlayableMovies={cinemaItems}
+            allPlayableMovies={allPlayableCinemaMovies}
             radarItems={radarItems}
             reviews={mergedReviews}
             aggregates={reviewAggregates}
@@ -1610,6 +1927,7 @@ export function App() {
             activeAudio={activeAudioItem}
             onPlayAudio={handlePlayAudio}
             onOpenWatchPlayer={setActivePlayerItem}
+            initialSubTab={audioInitialSubTab}
           />
         )}
 
@@ -1669,17 +1987,17 @@ export function App() {
             </div>
 
             <h2 style={{ fontSize: 18 }}>Favorites ({favoriteIds.size})</h2>
-            <div className="media-grid">
+            <div className="media-grid wide-grid">
               {Array.from(favoriteIds)
                 .map((id) => catalogById.get(id))
                 .filter((x): x is CatalogItem => Boolean(x))
                 .map((item) => (
                   <div key={item.id} className="media-card" onClick={() => setActivePlayerItem(item)}>
-                    {renderUniformThumb(item)}
-                    <div style={{ padding: 12 }}>
-                      <div style={{ fontWeight: 700 }}>{item.name}</div>
-                      <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                        {item.language} • {item.category}
+                    {renderUniformThumb(item, undefined, "WIDESCREEN_16_9")}
+                    <div className="card-body">
+                      <div className="card-title">{item.name}</div>
+                      <div className="card-meta">
+                        {item.language} • {buildCategoryLabel(item)}
                       </div>
                     </div>
                   </div>
@@ -1829,7 +2147,7 @@ export function App() {
 
       {/* Mobile Bottom Nav */}
       <nav className="bottom-nav-mobile" aria-label="Mobile navigation">
-        {navItems.slice(0, 5).map((nav) => {
+        {flatNavItems.slice(0, 5).map((nav) => {
           const Icon = nav.icon;
           return (
             <button

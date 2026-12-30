@@ -241,7 +241,7 @@ const CORE_LIVE_TV_CHANNELS: CatalogItem[] = [
     category: "News",
     streamUrl:
       "https://ndtvindiaelemarchana.akamaized.net/hls/live/2003679/ndtvindia/master.m3u8",
-    logoUrl: "https://www.lyngsat.com/logo/tv/nn/ndtv_india.png",
+    logoUrl: "",
     language: "Hindi",
     audioLanguages: "Hindi",
     maturityRating: "PG",
@@ -332,7 +332,7 @@ const CORE_LIVE_TV_CHANNELS: CatalogItem[] = [
     flagEmoji: "🏏",
     category: "Sports",
     streamUrl: "https://www.icc.tv/",
-    logoUrl: "https://images.icc-cricket.com/image/upload/t_ratio16_9-size40/prd/assets/icc_tv_banner.jpg",
+    logoUrl: "",
     language: "English",
     audioLanguages: "English,Hindi",
     maturityRating: "G",
@@ -717,30 +717,93 @@ export function loadVerifiedCatalog(): CatalogItem[] {
   return cachedCatalog;
 }
 
+const EPG_TEMPLATES: Record<string, string[]> = {
+  News: [
+    "Morning Headlines & Brief",
+    "World Desk Live",
+    "Ground Report Special",
+    "Prime Time Debate",
+    "Business & Markets Update",
+    "Late Night Edition",
+  ],
+  Sports: [
+    "Live Match Coverage",
+    "Post-Match Tactical Analysis",
+    "Classic Finals Replay",
+    "World Sports Tonight",
+    "Champions Highlights",
+    "Inside the Locker Room",
+  ],
+  Movies: [
+    "Afternoon Feature Film",
+    "Directors Cut Showcase",
+    "Weekend Blockbuster Hour",
+    "Critics Choice Cinema",
+    "Late Night Classic Vault",
+    "World Cinema Spotlight",
+  ],
+  Music: [
+    "Top Charts Non-Stop",
+    "Acoustic Sessions",
+    "Retro Golden Hits",
+    "Indie & Fusion Lounge",
+    "Global Beats Live",
+    "Midnight Chill Playlist",
+  ],
+  Devotional: [
+    "Morning Aarti & Chants",
+    "Spiritual Reflections",
+    "Sacred Music Hour",
+    "Evening Sandhya Live",
+    "Wisdom & Discourses",
+    "Peaceful Bhajan Retreat",
+  ],
+  Kids: [
+    "Morning Cartoon Express",
+    "Adventure Club",
+    "Storytime & Crafts",
+    "Animated Laughs",
+    "Junior Science Quest",
+    "Gentle Bedtime Toons",
+  ],
+  Entertainment: [
+    "Midday Talk & Culture",
+    "Drama Series Hour",
+    "Comedy Night Special",
+    "Celebrity Spotlight",
+    "Prime Variety Show",
+    "Encore Replay",
+  ],
+};
+
+function hashSeed(input: string): number {
+  let h = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    h = (h * 31 + input.charCodeAt(i)) >>> 0;
+  }
+  return h;
+}
+
 export function generateRollingEpg(channels: CatalogItem[], nowMs = Date.now()): EpgProgram[] {
-  const liveChannels = channels.filter((c) => c.sourceType === "LIVE_TV").slice(0, 60);
+  const liveChannels = channels.filter((c) => c.sourceType === "LIVE_TV").slice(0, 140);
   const blockMs = 60 * 60 * 1000;
   const currentSlot = Math.floor(nowMs / blockMs) * blockMs;
   const programs: EpgProgram[] = [];
 
   for (const ch of liveChannels) {
+    const pool = EPG_TEMPLATES[ch.category] || EPG_TEMPLATES.Entertainment;
+    const seed = hashSeed(ch.id);
     for (let slot = 0; slot < 4; slot += 1) {
       const start = currentSlot + slot * blockMs;
       const end = start + blockMs;
-      const slotName =
-        slot === 0
-          ? `${ch.name} Live Broadcast`
-          : slot === 1
-            ? `${ch.category} Special Edition`
-            : slot === 2
-              ? `${ch.language} Prime Showcase`
-              : `${ch.name} Nightly Roundup`;
+      const template = pool[(seed + slot) % pool.length];
+      const title = slot === 0 ? `${template} • ${ch.language}` : template;
       programs.push({
         id: `epg_${ch.id}_${start}`,
         channelId: ch.id,
-        title: slotName,
+        title,
         category: ch.category,
-        description: ch.description || `Live ${ch.language} programming on ${ch.name}.`,
+        description: ch.description || `Live ${ch.language} ${ch.category.toLowerCase()} on ${ch.name}.`,
         startTimeMillis: start,
         endTimeMillis: end,
       });

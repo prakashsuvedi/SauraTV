@@ -13,11 +13,8 @@ import {
 import { SAURATV_STORIES } from "../data/storiesCatalog";
 import type { CatalogItem, ContentSourceType, MediaAspectClass, UserPreferences } from "../types";
 import { apiUrl } from "../services/apiClient";
-import {
-  buildFallbackThumbnail,
-  normalizeArtworkUrl,
-  resolveMediaAspectClass,
-} from "../services/streamUtils";
+import { resolveMediaAspectClass } from "../services/streamUtils";
+import { SmartMediaImage } from "./SmartMediaImage";
 
 function aspectCssClass(aspect: MediaAspectClass): string {
   switch (aspect) {
@@ -33,21 +30,31 @@ function aspectCssClass(aspect: MediaAspectClass): string {
 }
 
 function UniformCardThumb({ item, badge }: { item: CatalogItem; badge?: string }) {
-  const aspect = item.mediaAspectClass || resolveMediaAspectClass(item.sourceType);
+  const aspect =
+    item.sourceType === "VOD" || item.sourceType === "YOUTUBE"
+      ? "WIDESCREEN_16_9"
+      : item.mediaAspectClass || resolveMediaAspectClass(item.sourceType);
   const ratioClass = aspectCssClass(aspect);
-  const art =
-    normalizeArtworkUrl(item.posterUrl || item.logoUrl, aspect) ||
-    buildFallbackThumbnail(item.name, item.category, aspect);
   return (
     <div className={`thumb-wrap ${ratioClass}`}>
       {item.sourceType === "LIVE_TV" ? (
         <div className="live-stage-plate">
           <div className="live-logo-pill">
-            <img src={art} alt={item.name} loading="lazy" />
+            <SmartMediaImage
+              src={item.posterUrl || item.logoUrl}
+              alt={item.name}
+              category={item.category}
+              aspectClass="WIDESCREEN_16_9"
+            />
           </div>
         </div>
       ) : (
-        <img src={art} alt={item.name} loading="lazy" />
+        <SmartMediaImage
+          src={item.posterUrl || item.logoUrl}
+          alt={item.name}
+          category={item.category}
+          aspectClass={aspect}
+        />
       )}
       {badge && (
         <span className="badge verified" style={{ position: "absolute", top: 10, left: 10 }}>

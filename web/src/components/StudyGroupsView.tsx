@@ -7,7 +7,7 @@ import type {
   StudyGroupNote,
   StudyGroupRoom,
 } from "../types";
-import { buildFallbackThumbnail, normalizeArtworkUrl } from "../services/streamUtils";
+import { SmartMediaImage } from "./SmartMediaImage";
 
 interface StudyGroupsViewProps {
   rooms: StudyGroupRoom[];
@@ -371,13 +371,15 @@ export function StudyGroupsView({
       </h2>
       <div className="media-grid wide-grid">
         {openCourses.map((course) => {
-          const thumb =
-            normalizeArtworkUrl(course.logoUrl, "WIDESCREEN_16_9") ||
-            buildFallbackThumbnail(course.name, course.sourceOrigin, "WIDESCREEN_16_9");
           return (
             <div key={course.id} className="media-card" onClick={() => onPlayCourse(course)}>
               <div className="thumb-wrap ratio-wide">
-                <img src={thumb} alt={course.name} loading="lazy" />
+                <SmartMediaImage
+                  src={course.logoUrl}
+                  alt={course.name}
+                  category={course.sourceOrigin}
+                  aspectClass="WIDESCREEN_16_9"
+                />
                 <span className="badge quality" style={{ position: "absolute", top: 8, left: 8 }}>
                   {course.sourceOrigin}
                 </span>
