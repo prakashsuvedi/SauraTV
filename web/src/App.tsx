@@ -60,6 +60,13 @@ import {
   voteHelpfulReviewCloud,
 } from "./services/firebaseClient";
 import {
+  apiUrl,
+  isBackendProxyLikelyAvailable,
+  isJsonResponse,
+  isStaticPagesHost,
+  setBackendProxyAvailable,
+} from "./services/apiClient";
+import {
   buildFallbackThumbnail,
   normalizeArtworkUrl,
   resolveMediaAspectClass,
@@ -307,46 +314,75 @@ export function App() {
   }, [habitStats]);
 
   // Initial server catalog, Free World Vaults, Release Radar & EPG load
+  // Automatically falls back to ./static-catalog.json on GitHub Pages static hosting.
   useEffect(() => {
     let active = true;
+    async function loadStaticFallback() {
+      const snapRes = await fetch("./static-catalog.json").catch(() => null);
+      if (!active || !snapRes || !isJsonResponse(snapRes)) return;
+      const snap = (await snapRes.json()) as {
+        items?: CatalogItem[];
+        freeVaults?: CatalogItem[];
+        rankings?: CuratedMovieRanking[];
+        radar?: ReleaseRadarItem[];
+        epg?: EpgProgram[];
+      };
+      if (!active) return;
+      setBackendProxyAvailable(false);
+      setBaseCatalog(snap.items || []);
+      setCuratedRankings(snap.rankings || []);
+      setEpgPrograms(snap.epg || []);
+      setFreeVaultItems(snap.freeVaults || []);
+      setRadarItems(snap.radar || []);
+      setRadioApiStations((snap.items || []).filter((i) => i.sourceType === "RADIO_FM"));
+      setPodcastApiItems((snap.items || []).filter((i) => i.sourceType === "PODCAST"));
+    }
+
     async function load() {
       try {
+        if (isStaticPagesHost()) {
+          await loadStaticFallback();
+          return;
+        }
         const [catRes, epgRes, radRes, podRes, radarRes, vaultRes] = await Promise.all([
-          fetch("/api/catalog"),
-          fetch("/api/epg"),
-          fetch("/api/radio"),
-          fetch("/api/podcasts"),
-          fetch("/api/releases/radar"),
-          fetch("/api/free-vaults"),
+          fetch(apiUrl("/api/catalog")).catch(() => null),
+          fetch(apiUrl("/api/epg")).catch(() => null),
+          fetch(apiUrl("/api/radio")).catch(() => null),
+          fetch(apiUrl("/api/podcasts")).catch(() => null),
+          fetch(apiUrl("/api/releases/radar")).catch(() => null),
+          fetch(apiUrl("/api/free-vaults")).catch(() => null),
         ]);
         if (!active) return;
-        if (catRes.ok) {
-          const data = (await catRes.json()) as {
-            items: CatalogItem[];
-            rankings: CuratedMovieRanking[];
-          };
-          setBaseCatalog(data.items || []);
-          setCuratedRankings(data.rankings || []);
+        if (!catRes || !isJsonResponse(catRes)) {
+          await loadStaticFallback();
+          return;
         }
-        if (epgRes.ok) {
-          const data = (await epgRes.json()) as { programs: EpgProgram[] };
-          setEpgPrograms(data.programs || []);
+        setBackendProxyAvailable(true);
+        const data = (await catRes.json()) as {
+          items: CatalogItem[];
+          rankings: CuratedMovieRanking[];
+        };
+        setBaseCatalog(data.items || []);
+        setCuratedRankings(data.rankings || []);
+        if (epgRes && isJsonResponse(epgRes)) {
+          const epg = (await epgRes.json()) as { programs: EpgProgram[] };
+          setEpgPrograms(epg.programs || []);
         }
-        if (radRes.ok) {
-          const data = (await radRes.json()) as { stations: CatalogItem[] };
-          setRadioApiStations(data.stations || []);
+        if (radRes && isJsonResponse(radRes)) {
+          const rad = (await radRes.json()) as { stations: CatalogItem[] };
+          setRadioApiStations(rad.stations || []);
         }
-        if (podRes.ok) {
-          const data = (await podRes.json()) as { podcasts: CatalogItem[] };
-          setPodcastApiItems(data.podcasts || []);
+        if (podRes && isJsonResponse(podRes)) {
+          const pod = (await podRes.json()) as { podcasts: CatalogItem[] };
+          setPodcastApiItems(pod.podcasts || []);
         }
-        if (radarRes.ok) {
-          const data = (await radarRes.json()) as { items: ReleaseRadarItem[] };
-          setRadarItems(data.items || []);
+        if (radarRes && isJsonResponse(radarRes)) {
+          const rr = (await radarRes.json()) as { items: ReleaseRadarItem[] };
+          setRadarItems(rr.items || []);
         }
-        if (vaultRes.ok) {
-          const data = (await vaultRes.json()) as { items: CatalogItem[] };
-          setFreeVaultItems(data.items || []);
+        if (vaultRes && isJsonResponse(vaultRes)) {
+          const vv = (await vaultRes.json()) as { items: CatalogItem[] };
+          setFreeVaultItems(vv.items || []);
         }
       } finally {
         if (active) setCatalogLoading(false);
@@ -721,7 +757,9 @@ export function App() {
   const handlePlayAudio = (item: CatalogItem) => {
     setActiveAudioItem(item);
     if (miniAudioRef.current) {
-      miniAudioRef.current.src = `/api/proxy/stream?url=${encodeURIComponent(item.streamUrl)}`;
+      miniAudioRef.current.src = isBackendProxyLikelyAvailable()
+        ? apiUrl(`/api/proxy/stream?url=${encodeURIComponent(item.streamUrl)}`)
+        : item.streamUrl;
       miniAudioRef.current.play().catch(() => {});
     }
   };
@@ -881,7 +919,7 @@ export function App() {
       {/* Desktop Navigation Rail */}
       <aside className="nav-rail" aria-label="Main navigation">
         <div className="brand-lockup">
-          <img src="/sauratv-logo.png" alt="SauraTV Logo" className="brand-logo" />
+          <img src="./sauratv-logo.png" alt="SauraTV Logo" className="brand-logo" />
         </div>
         {navItems.map((nav) => {
           const Icon = nav.icon;
@@ -1658,19 +1696,33 @@ export function App() {
             personalStreams={personalStreams}
             onPlayItem={setActivePlayerItem}
             onBatchImportWorldVaults={async () => {
-              const [vaultRes, radarRes] = await Promise.all([
-                fetch("/api/free-vaults"),
-                fetch("/api/releases/radar"),
-              ]);
               let imported = 0;
-              if (vaultRes.ok) {
-                const v = (await vaultRes.json()) as { items: CatalogItem[] };
-                setFreeVaultItems(v.items || []);
-                imported += (v.items || []).length;
+              if (!isStaticPagesHost()) {
+                const [vaultRes, radarRes] = await Promise.all([
+                  fetch(apiUrl("/api/free-vaults")).catch(() => null),
+                  fetch(apiUrl("/api/releases/radar")).catch(() => null),
+                ]);
+                if (vaultRes && isJsonResponse(vaultRes)) {
+                  const v = (await vaultRes.json()) as { items: CatalogItem[] };
+                  setFreeVaultItems(v.items || []);
+                  imported += (v.items || []).length;
+                }
+                if (radarRes && isJsonResponse(radarRes)) {
+                  const r = (await radarRes.json()) as { items: ReleaseRadarItem[] };
+                  setRadarItems(r.items || []);
+                }
               }
-              if (radarRes.ok) {
-                const r = (await radarRes.json()) as { items: ReleaseRadarItem[] };
-                setRadarItems(r.items || []);
+              if (imported === 0) {
+                const snapRes = await fetch("./static-catalog.json").catch(() => null);
+                if (snapRes && isJsonResponse(snapRes)) {
+                  const snap = (await snapRes.json()) as {
+                    freeVaults?: CatalogItem[];
+                    radar?: ReleaseRadarItem[];
+                  };
+                  setFreeVaultItems(snap.freeVaults || []);
+                  setRadarItems(snap.radar || []);
+                  imported = (snap.freeVaults || []).length;
+                }
               }
               return imported;
             }}

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Bell, ChevronDown, ChevronUp, Clock, Play, Tv } from "lucide-react";
 import type { CatalogItem, EpgProgram, ReminderItem } from "../types";
+import { apiUrl, isBackendProxyLikelyAvailable } from "../services/apiClient";
 import { buildFallbackThumbnail, buildYouTubeEmbedUrl, extractYouTubeVideoId } from "../services/streamUtils";
 
 interface GuideViewProps {
@@ -244,7 +245,11 @@ export function ShortsFeedView({ shorts, onOpenPlayer }: ShortsViewProps) {
         ) : (
           <video
             key={current.id}
-            src={`/api/proxy/stream?url=${encodeURIComponent(current.streamUrl)}`}
+            src={
+              isBackendProxyLikelyAvailable()
+                ? apiUrl(`/api/proxy/stream?url=${encodeURIComponent(current.streamUrl)}`)
+                : current.streamUrl
+            }
             controls
             autoPlay
             loop

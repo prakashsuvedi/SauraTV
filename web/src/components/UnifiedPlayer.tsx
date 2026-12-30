@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import type { CatalogItem, UserRating } from "../types";
+import { isBackendProxyLikelyAvailable } from "../services/apiClient";
 import {
   buildFallbackThumbnail,
   buildProxyPlaybackUrl,
@@ -59,7 +60,9 @@ export function UnifiedPlayer({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
-  const [useProxy, setUseProxy] = useState(true);
+  const [useProxy, setUseProxy] = useState(false);
+  const triedProxyRef = useRef(false);
+  const triedDirectRef = useRef(false);
   const [mirrorIndex, setMirrorIndex] = useState(0);
   const [statusLabel, setStatusLabel] = useState("Connecting stream...");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -89,8 +92,12 @@ export function UnifiedPlayer({
 
   // Reset attempt state whenever item changes
   useEffect(() => {
+    const preferProxy =
+      isBackendProxyLikelyAvailable() && (engine === "hls" || engine === "dash");
     setMirrorIndex(0);
-    setUseProxy(engine === "hls" || engine === "dash");
+    setUseProxy(preferProxy);
+    triedProxyRef.current = preferProxy;
+    triedDirectRef.current = !preferProxy;
     setErrorMsg(null);
     setQualityLevels([]);
     setSelectedLevel(-1);
@@ -111,15 +118,26 @@ export function UnifiedPlayer({
 
     const targetUrl = useProxy ? buildProxyPlaybackUrl(activeRawUrl, engine) : activeRawUrl;
     setErrorMsg(null);
-    setStatusLabel(useProxy ? "Streaming via SauraTV CORS Proxy" : "Direct Stream");
+    setStatusLabel(useProxy ? "Streaming via SauraTV CORS Proxy" : "Direct HTTPS Stream");
 
     const triggerFailover = (reason: string) => {
       if (destroyed) return;
-      if (!useProxy) {
+      if (useProxy && !triedDirectRef.current) {
+        triedDirectRef.current = true;
+        setUseProxy(false);
+        return;
+      }
+      if (!useProxy && isBackendProxyLikelyAvailable() && !triedProxyRef.current) {
+        triedProxyRef.current = true;
         setUseProxy(true);
         return;
       }
       if (mirrorIndex + 1 < mirrorUrls.length) {
+        const preferProxy =
+          isBackendProxyLikelyAvailable() && (engine === "hls" || engine === "dash");
+        triedProxyRef.current = preferProxy;
+        triedDirectRef.current = !preferProxy;
+        setUseProxy(preferProxy);
         setMirrorIndex((idx) => idx + 1);
         setStatusLabel("Switching to backup mirror...");
         return;

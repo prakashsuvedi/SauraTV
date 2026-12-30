@@ -1,4 +1,5 @@
 import type { ContentSourceType } from "../types";
+import { apiUrl } from "./apiClient";
 
 export type PlaybackEngineKind =
   | "hls"
@@ -84,9 +85,9 @@ export function detectPlaybackEngine(
 
 export function buildProxyPlaybackUrl(rawUrl: string, engine: PlaybackEngineKind): string {
   if (engine === "hls" || engine === "dash") {
-    return `/api/proxy/manifest?url=${encodeURIComponent(rawUrl)}`;
+    return apiUrl(`/api/proxy/manifest?url=${encodeURIComponent(rawUrl)}`);
   }
-  return `/api/proxy/stream?url=${encodeURIComponent(rawUrl)}`;
+  return apiUrl(`/api/proxy/stream?url=${encodeURIComponent(rawUrl)}`);
 }
 
 export function formatDurationMs(rawMs: number): string {

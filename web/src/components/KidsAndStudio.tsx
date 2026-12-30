@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { SAURATV_STORIES } from "../data/storiesCatalog";
 import type { CatalogItem, ContentSourceType, MediaAspectClass, UserPreferences } from "../types";
+import { apiUrl } from "../services/apiClient";
 import {
   buildFallbackThumbnail,
   normalizeArtworkUrl,
@@ -216,7 +217,7 @@ export function ExploreAndAiView({ catalog, onPlayItem }: ExploreAndAiProps) {
     if (!aiQuery.trim()) return;
     setAiLoading(true);
     try {
-      const res = await fetch("/api/ai/discover", {
+      const res = await fetch(apiUrl("/api/ai/discover"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query: aiQuery }),
@@ -397,7 +398,7 @@ export function StudioView({
     setProbing(true);
     setFeedback(null);
     try {
-      const res = await fetch("/api/probe", {
+      const res = await fetch(apiUrl("/api/probe"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: streamUrl.trim() }),
