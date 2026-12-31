@@ -25,6 +25,7 @@ import type {
 } from "../types";
 import { FlagBadge } from "./FlagBadge";
 import { PodcastHubView } from "./PodcastHubView";
+import { RealAudioStoriesPanel } from "./RealAudioStoriesPanel";
 import { SmartMediaImage } from "./SmartMediaImage";
 
 interface AudioAndStoriesHubProps {
@@ -234,6 +235,7 @@ export function AudioAndStoriesHub({
   initialSubTab = "RADIO",
 }: AudioAndStoriesHubProps) {
   const [subTab, setSubTab] = useState<"RADIO" | "PODCASTS" | "STORIES">(initialSubTab);
+  const [storiesMode, setStoriesMode] = useState<"REAL_AUDIO" | "READ_ALONG">("REAL_AUDIO");
   const [internalSelectedShow, setInternalSelectedShow] = useState<PodcastShow | null>(null);
   const [storyLang, setStoryLang] = useState<"ALL" | StoryLanguage>("ALL");
   const [storyAudience, setStoryAudience] = useState<"ALL" | StoryAudience>("ALL");
@@ -425,9 +427,9 @@ export function AudioAndStoriesHub({
     <div className="page-container">
       <div className="section-header">
         <div>
-          <h1 style={{ margin: 0, fontSize: 28 }}>Audio Hub & Night Stories</h1>
+          <h1 style={{ margin: 0, fontSize: 28 }}>Audio Hub &amp; Real Audio Stories</h1>
           <p style={{ margin: "4px 0 0", color: "var(--text-muted)", fontSize: 14 }}>
-            {radioStations.length} Live FM stations, {podcastShows.length || podcasts.length} Podcast Shows, and {SAURATV_STORIES.length} Stories ({nightCount} Deep-Sleep Night Tales with sleepy voice & ambient soundscapes).
+            {radioStations.length} Live FM stations, {podcastShows.length || podcasts.length} Podcast Shows, and 19 Human-Narrated Long Story Shows (Mystery, Horror, Thriller, Novels &amp; Deep Sleep).
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -450,7 +452,7 @@ export function AudioAndStoriesHub({
             className={`pill-btn ${subTab === "STORIES" ? "primary" : ""}`}
             onClick={() => setSubTab("STORIES")}
           >
-            <BookOpen size={15} /> Night Stories ({SAURATV_STORIES.length})
+            <BookOpen size={15} /> Stories &amp; Mystery
           </button>
         </div>
       </div>
@@ -554,6 +556,30 @@ export function AudioAndStoriesHub({
 
       {subTab === "STORIES" && (
         <div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16, alignItems: "center" }}>
+            <button
+              type="button"
+              className={`pill-btn ${storiesMode === "REAL_AUDIO" ? "primary" : ""}`}
+              onClick={() => {
+                stopSpeech();
+                setStoriesMode("REAL_AUDIO");
+              }}
+            >
+              🎧 Real Human Audio (Long &amp; Mystery)
+            </button>
+            <button
+              type="button"
+              className={`pill-btn ${storiesMode === "READ_ALONG" ? "primary" : ""}`}
+              onClick={() => setStoriesMode("READ_ALONG")}
+            >
+              📖 Written Tales ({SAURATV_STORIES.length} • {nightCount} Night)
+            </button>
+          </div>
+
+          {storiesMode === "REAL_AUDIO" ? (
+            <RealAudioStoriesPanel activeAudio={activeAudio} onPlayAudio={onPlayAudio} />
+          ) : (
+            <div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16, alignItems: "center" }}>
             {(["ALL", "ENGLISH", "HINDI", "NEPALI"] as const).map((lang) => (
               <button
@@ -799,7 +825,7 @@ export function AudioAndStoriesHub({
                       borderRadius: 12,
                       transition: "all 0.35s ease",
                       background:
-                        speakingIndex === idx ? "rgba(5, 203, 253, 0.14)" : "transparent",
+                        speakingIndex === idx ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "transparent",
                       borderLeft:
                         speakingIndex === idx ? "3px solid var(--accent)" : "3px solid transparent",
                     }}
@@ -823,6 +849,8 @@ export function AudioAndStoriesHub({
               </div>
             )}
           </div>
+          </div>
+          )}
         </div>
       )}
     </div>
