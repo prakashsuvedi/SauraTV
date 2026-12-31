@@ -104,6 +104,7 @@ import com.example.ui.navigation.ReviewsRoute
 import com.example.ui.navigation.SearchRoute
 import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.ShortsRoute
+import com.example.ui.navigation.SportsNewsRoute
 import com.example.ui.navigation.StudyGroupsRoute
 import com.example.ui.navigation.StudioRoute
 import com.example.ui.screens.AdminStudioScreen
@@ -117,6 +118,7 @@ import com.example.ui.screens.ReviewsHubScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShortsScreen
+import com.example.ui.screens.SportsNewsScreen
 import com.example.ui.screens.StudyGroupsScreen
 import com.example.ui.theme.VyoraTvTheme
 import com.example.ui.viewmodel.OttViewModel
@@ -294,6 +296,10 @@ private fun VyoraAppShell(
     val offlineAudioStates by viewModel.offlineAudioStates.collectAsStateWithLifecycle()
     val pendingVodPreRoll by viewModel.pendingVodPreRoll.collectAsStateWithLifecycle()
     val pendingInAppReview by viewModel.pendingInAppReview.collectAsStateWithLifecycle()
+    val sportsNewsState by viewModel.sportsNewsState.collectAsStateWithLifecycle()
+    val aiMoodState by viewModel.aiMoodState.collectAsStateWithLifecycle()
+    val episodeRecapStates by viewModel.episodeRecapStates.collectAsStateWithLifecycle()
+    val newsDigestState by viewModel.newsDigestState.collectAsStateWithLifecycle()
     var pendingReminderChannelId by remember { mutableStateOf<String?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -635,7 +641,38 @@ private fun VyoraAppShell(
                                 },
                                 onSetSleepTimerEndOfEpisode = { enabled ->
                                     viewModel.setSleepTimerEndOfEpisode(enabled)
+                                },
+                                onOpenSportsAndNews = {
+                                    navController.navigate(SportsNewsRoute) { launchSingleTop = true }
+                                },
+                                aiMoodState = aiMoodState,
+                                onGenerateMoodPlaylist = { viewModel.generateMoodPlaylist(it) },
+                                onClearMoodPlaylist = { viewModel.clearMoodPlaylist() },
+                                episodeRecapStates = episodeRecapStates,
+                                onRequestRecap = { id, title, cat, desc, pct ->
+                                    viewModel.generateSpoilerSafeRecap(id, title, cat, desc, pct)
                                 }
+                            )
+                        }
+                        composable<SportsNewsRoute> {
+                            SportsNewsScreen(
+                                sportsNewsState = sportsNewsState,
+                                newsDigestState = newsDigestState,
+                                onRefresh = { force -> viewModel.refreshSportsAndNews(force) },
+                                onWatchTargetChannel = { query, region, isNews ->
+                                    val match = viewModel.resolveChannelForSportsOrNews(query, region, isNews)
+                                    if (match != null) {
+                                        viewModel.requestPlayChannel(match, openChannelPlayer)
+                                    } else {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "No matching live channel found right now",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                onGenerateNewsDigest = { viewModel.summarizeBreakingNewsHeadlines() },
+                                onBack = { navController.popBackStack() }
                             )
                         }
                         composable<ShortsRoute> {

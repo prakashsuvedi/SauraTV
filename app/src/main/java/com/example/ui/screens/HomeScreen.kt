@@ -172,7 +172,10 @@ import com.example.ui.components.WatchlistPickerSheet
 import com.example.ui.components.YouTubePosterCard
 import com.example.data.model.AudioStoriesCatalogLoader
 import com.example.data.model.AudioStoryLangFilter
+import com.example.data.model.AiMoodUiState
 import com.example.data.model.AudioStoryShowDto
+import com.example.data.model.EpisodeRecapUiState
+import com.example.ui.components.AiMoodPickerSection
 import com.example.ui.components.realAudioStoriesItems
 import com.example.ui.components.storiesHubItems
 import com.example.monetization.StreamMonetizationClassifier
@@ -255,6 +258,12 @@ fun HomeScreen(
     onDeleteDownloadedAudioStory: (String) -> Unit = {},
     onSetSleepTimerMinutes: (Int) -> Unit = {},
     onSetSleepTimerEndOfEpisode: (Boolean) -> Unit = {},
+    onOpenSportsAndNews: () -> Unit = {},
+    aiMoodState: AiMoodUiState = AiMoodUiState.Idle,
+    onGenerateMoodPlaylist: (String) -> Unit = {},
+    onClearMoodPlaylist: () -> Unit = {},
+    episodeRecapStates: Map<String, EpisodeRecapUiState> = emptyMap(),
+    onRequestRecap: (itemId: String, title: String, category: String, description: String, progressPct: Int) -> Unit = { _, _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -897,7 +906,14 @@ fun HomeScreen(
                             indiaLiveCount = inLiveCount,
                             onLiveTvClick = { onSelectHomeSection(HomeSection.LIVE_TV) },
                             onNightStoriesClick = { onSelectHomeSection(HomeSection.STORIES) },
-                            onKidsCornerClick = onEnterKidsCorner
+                            onKidsCornerClick = onEnterKidsCorner,
+                            onSportsNewsClick = onOpenSportsAndNews
+                        )
+                        AiMoodPickerSection(
+                            aiMoodState = aiMoodState,
+                            onGenerateMoodPlaylist = onGenerateMoodPlaylist,
+                            onClearMoodPlaylist = onClearMoodPlaylist,
+                            onWatchChannel = onWatchChannel
                         )
                     }
                 }
@@ -3415,16 +3431,41 @@ fun HomeScreen(
                 }
             },
             onOpenReviewsClick = onOpenReviewsHub,
+            recapState = episodeRecapStates[item.channel.id] ?: EpisodeRecapUiState.Idle,
+            onRequestRecap = {
+                onRequestRecap(
+                    item.channel.id,
+                    item.channel.name,
+                    item.channel.category,
+                    item.channel.description,
+                    0
+                )
+            },
             onDismiss = { previewChannelId = null }
         )
     }
 
     selectedSeries?.let { series ->
+        val watchedCount = series.episodes.count { ep ->
+            state.watchHistory.any { it.streamId == ep.channel.id && it.completed }
+        }
+        val pct = if (series.episodes.isNotEmpty()) ((watchedCount * 100f) / series.episodes.size).toInt() else 0
         SeriesDetailSheet(
             series = series,
             watchHistory = state.watchHistory,
             onEpisodeClick = { episodeItem ->
                 onWatchChannel(episodeItem.channel)
+            },
+            recapState = episodeRecapStates[series.seriesId] ?: EpisodeRecapUiState.Idle,
+            onRequestRecap = { progress ->
+                val epSnippet = series.episodes.take(3).joinToString(" ") { "${it.channel.name}: ${it.channel.description}" }
+                onRequestRecap(
+                    series.seriesId,
+                    series.title,
+                    series.category,
+                    "${series.description} $epSnippet",
+                    progress.coerceAtLeast(pct)
+                )
             },
             onDismiss = { selectedSeries = null }
         )

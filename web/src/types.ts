@@ -20,6 +20,7 @@ export type SauraThemePalette =
 export type NavTab =
   | "HOME"
   | "LIVE_TV"
+  | "SPORTS_NEWS"
   | "GUIDE"
   | "CINEMA"
   | "REVIEWS"
@@ -429,3 +430,61 @@ export interface ReminderItem {
   programTitle: string;
   startTimeMillis: number;
 }
+
+export type SportKind = "CRICKET" | "FOOTBALL";
+export type MatchStatusState = "LIVE" | "UPCOMING" | "FINAL";
+
+export interface LiveMatchEvent {
+  id: string;
+  sport: SportKind;
+  league: string;
+  title: string;
+  homeTeam: string;
+  awayTeam: string;
+  homeScore: string;
+  awayScore: string;
+  homeAbbr: string;
+  awayAbbr: string;
+  statusState: MatchStatusState;
+  statusDetail: string;
+  startTimeIso: string;
+  regionPillar: RegionPillar;
+  venue?: string;
+  sourceName: string;
+  recommendedChannelQuery: string;
+}
+
+export interface BreakingHeadlineItem {
+  id: string;
+  title: string;
+  summary: string;
+  sourceName: string;
+  url: string;
+  publishedAtIso: string;
+  regionPillar: RegionPillar;
+  categoryTag: string;
+  imageUrl?: string;
+  recommendedChannelQuery: string;
+}
+
+export interface SportsNewsShard {
+  generatedAt: string;
+  matches: LiveMatchEvent[];
+  headlines: BreakingHeadlineItem[];
+}
+
+export interface AiMoodPick {
+  streamId: string;
+  whyItFits: string;
+}
+
+export interface EpisodeRecapData {
+  itemId: string;
+  title: string;
+  sourceMode: "gemini" | "catalog-recap";
+  spoilerSafeSummary: string;
+  keyHighlights: string[];
+  resumeContextNote: string;
+  generatedAtIso: string;
+}
+

@@ -18,6 +18,7 @@ import {
 } from "./globalRadarAndVaults.js";
 import { rewriteDashManifest, rewriteHlsManifest } from "./manifestRewriter.js";
 import { validateSafeExternalUrl } from "./security.js";
+import { crawlSportsAndBreakingNews } from "./sportsNewsFeed.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -38,6 +39,9 @@ const radioCache: { data: CacheEntry<unknown[]> | null } = { data: null };
 const podcastCache = new Map<string, CacheEntry<unknown[]>>();
 const radarCache: { data: CacheEntry<ReleaseRadarItem[]> | null } = { data: null };
 const freeVaultsCache: { data: CacheEntry<unknown[]> | null } = { data: null };
+const sportsNewsCache: {
+  data: CacheEntry<{ generatedAt: string; matches: unknown[]; headlines: unknown[] }> | null;
+} = { data: null };
 
 app.get("/api/health", (_req: Request, res: Response) => {
   res.json({
@@ -364,6 +368,259 @@ app.post("/api/ai/discover", async (req: Request, res: Response) => {
       recommendedIds: scoredLocal.slice(0, 12).map((s) => s.item.id),
     });
   }
+});
+
+app.get("/api/sports-news", async (_req: Request, res: Response) => {
+  const now = Date.now();
+  if (sportsNewsCache.data && sportsNewsCache.data.expiresAt > now) {
+    res.json(sportsNewsCache.data.value);
+    return;
+  }
+  try {
+    const result = await crawlSportsAndBreakingNews();
+    const payload = {
+      generatedAt: new Date().toISOString(),
+      matches: result.matches,
+      headlines: result.headlines,
+    };
+    sportsNewsCache.data = { value: payload, expiresAt: now + 60_000 };
+    res.json(payload);
+  } catch (err) {
+    res.status(200).json({
+      generatedAt: new Date().toISOString(),
+      matches: [],
+      headlines: [],
+      warning: err instanceof Error ? err.message : "Live sports/news refresh unavailable",
+    });
+  }
+});
+
+app.post("/api/ai/mood-recap", async (req: Request, res: Response) => {
+  const body = (req.body || {}) as {
+    mode?: "MOOD" | "RECAP" | "NEWS_DIGEST";
+    prompt?: string;
+    itemId?: string;
+    title?: string;
+    description?: string;
+    progressPct?: number;
+    headlines?: Array<{ title: string; sourceName: string; regionPillar: string }>;
+  };
+  const mode = body.mode || "MOOD";
+  const geminiApiKey = (process.env.GEMINI_API_KEY || "").trim();
+
+  if (mode === "RECAP") {
+    const title = String(body.title || "Selected Title").trim().slice(0, 120);
+    const desc = String(body.description || "").trim().slice(0, 1200);
+    const progressPct = Math.min(100, Math.max(0, Number(body.progressPct || 0)));
+
+    if (geminiApiKey && title) {
+      try {
+        const geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(12000),
+            body: JSON.stringify({
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    {
+                      text: `Create a calm, strictly spoiler-safe "Previously On / Catch Me Up" recap for "${title}". Listener/viewer progress is ${progressPct}%. Ground ONLY in the provided context without revealing late twists. Context:\n${desc}\n\nReturn JSON only: {"spoilerSafeSummary": "2 crisp sentences", "keyHighlights": ["bullet 1", "bullet 2", "bullet 3"], "resumeContextNote": "short orientation cue"}.`,
+                    },
+                  ],
+                },
+              ],
+              generationConfig: { responseMimeType: "application/json", temperature: 0.25 },
+            }),
+          }
+        );
+        if (geminiRes.ok) {
+          const payload = (await geminiRes.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const parsed = JSON.parse(payload.candidates?.[0]?.content?.parts?.[0]?.text || "{}") as {
+            spoilerSafeSummary?: string;
+            keyHighlights?: string[];
+            resumeContextNote?: string;
+          };
+          if (parsed.spoilerSafeSummary) {
+            res.json({
+              sourceMode: "gemini",
+              spoilerSafeSummary: parsed.spoilerSafeSummary,
+              keyHighlights: (parsed.keyHighlights || []).slice(0, 3),
+              resumeContextNote:
+                parsed.resumeContextNote ||
+                (progressPct > 0 ? `Safe catch-up up to ${progressPct}%` : "Premise overview without ending spoilers"),
+            });
+            return;
+          }
+        }
+      } catch {
+        // Fall through to metadata recap
+      }
+    }
+
+    const sentences = desc
+      .split(/(?<=[.!?।])\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 16);
+    res.json({
+      sourceMode: "catalog-recap",
+      spoilerSafeSummary:
+        sentences.slice(0, 2).join(" ") ||
+        `${title} follows its central premise cleanly without revealing later plot turns.`,
+      keyHighlights: sentences.slice(0, 3),
+      resumeContextNote:
+        progressPct > 0
+          ? `Prepared for resuming around ${progressPct}% without later spoilers.`
+          : "Premise-only overview with zero ending spoilers.",
+    });
+    return;
+  }
+
+  if (mode === "NEWS_DIGEST") {
+    const headlines = Array.isArray(body.headlines) ? body.headlines.slice(0, 14) : [];
+    if (geminiApiKey && headlines.length > 0) {
+      try {
+        const list = headlines.map((h) => `[${h.regionPillar}] ${h.sourceName}: ${h.title}`).join("\n");
+        const geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(12000),
+            body: JSON.stringify({
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    {
+                      text: `Summarize these verified live headlines into a calm, neutral 60-second briefing covering Nepal, India, and Global/West stories without sensationalism. Return JSON only: {"summary": "3 concise calm sentences", "bullets": ["point 1", "point 2", "point 3"]}.\n\nHeadlines:\n${list}`,
+                    },
+                  ],
+                },
+              ],
+              generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
+            }),
+          }
+        );
+        if (geminiRes.ok) {
+          const payload = (await geminiRes.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const parsed = JSON.parse(payload.candidates?.[0]?.content?.parts?.[0]?.text || "{}") as {
+            summary?: string;
+            bullets?: string[];
+          };
+          if (parsed.summary) {
+            res.json({
+              sourceMode: "gemini",
+              summary: parsed.summary,
+              bullets: (parsed.bullets || []).slice(0, 4),
+            });
+            return;
+          }
+        }
+      } catch {
+        // Fall back cleanly
+      }
+    }
+    res.json({
+      sourceMode: "catalog-recap",
+      summary: headlines
+        .slice(0, 3)
+        .map((h) => `${h.sourceName}: ${h.title}`)
+        .join(" • "),
+      bullets: headlines.slice(0, 4).map((h) => `[${h.regionPillar}] ${h.title}`),
+    });
+    return;
+  }
+
+  // MOOD mode
+  const moodPrompt = String(body.prompt || "calm cinema").trim().slice(0, 220);
+  const catalog = loadVerifiedCatalog();
+  const terms = moodPrompt.toLowerCase().split(/\s+/).filter((t) => t.length >= 2);
+  const ranked = catalog
+    .map((item) => {
+      const hay = `${item.name} ${item.category} ${item.language} ${item.genresCsv} ${item.description} ${item.durationLabel}`.toLowerCase();
+      let score = item.ratingScore;
+      for (const term of terms) {
+        if (hay.includes(term)) score += 6;
+      }
+      if (/under\s*45|short|quick/i.test(moodPrompt) && /\b([1-3]?\d)\s*m/i.test(item.durationLabel)) {
+        score += 5;
+      }
+      return { item, score };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 18);
+
+  if (geminiApiKey && ranked.length > 0) {
+    try {
+      const summaryLines = ranked
+        .map((r) => `${r.item.id} | ${r.item.name} | ${r.item.language} | ${r.item.category} | ${r.item.durationLabel} | ${r.item.genresCsv}`)
+        .join("\n");
+      const geminiRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(12000),
+          body: JSON.stringify({
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  {
+                    text: `Pick 5 diverse playable items from the list below matching mood "${moodPrompt}". For each give a concise 6-10 word "whyItFits" reason. Return JSON only: {"rationale": "...", "picks": [{"streamId": "id", "whyItFits": "..."}]}.\n\nCandidates:\n${summaryLines}`,
+                  },
+                ],
+              },
+            ],
+            generationConfig: { responseMimeType: "application/json", temperature: 0.35 },
+          }),
+        }
+      );
+      if (geminiRes.ok) {
+        const payload = (await geminiRes.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const parsed = JSON.parse(payload.candidates?.[0]?.content?.parts?.[0]?.text || "{}") as {
+          rationale?: string;
+          picks?: Array<{ streamId?: string; whyItFits?: string }>;
+        };
+        const validSet = new Set(catalog.map((c) => c.id));
+        const validPicks = (parsed.picks || [])
+          .filter((p) => p.streamId && validSet.has(p.streamId))
+          .map((p) => ({
+            streamId: String(p.streamId),
+            whyItFits: String(p.whyItFits || "Strong mood & language match"),
+          }))
+          .slice(0, 6);
+        if (validPicks.length > 0) {
+          res.json({
+            sourceMode: "gemini",
+            rationale: parsed.rationale || `Curated for "${moodPrompt}".`,
+            picks: validPicks,
+          });
+          return;
+        }
+      }
+    } catch {
+      // Fall through cleanly
+    }
+  }
+
+  res.json({
+    sourceMode: "catalog-ranker",
+    rationale: `Matched across ${ranked.length} top-rated catalog titles for "${moodPrompt}".`,
+    picks: ranked.slice(0, 6).map((r) => ({
+      streamId: r.item.id,
+      whyItFits: `${r.item.language} ${r.item.category} • ${r.item.durationLabel || "HD"}`,
+    })),
+  });
 });
 
 app.get("/api/proxy/manifest", async (req: Request, res: Response) => {

@@ -18,6 +18,7 @@ import type { CatalogItem } from "../types";
 import { formatOfflineBytes, type OfflineAudioEntry } from "../services/offlineAudio";
 import { FlagBadge } from "./FlagBadge";
 import { SmartMediaImage } from "./SmartMediaImage";
+import { SpoilerRecapBox } from "./SpoilerRecapBox";
 
 export type RealAudioLanguage =
   | "NEPALI"
@@ -496,6 +497,14 @@ export function RealAudioStoriesPanel({
             <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5, overflowWrap: "anywhere" }}>
               {selectedShow.description}
             </p>
+            <div style={{ marginTop: 4 }}>
+              <SpoilerRecapBox
+                itemId={selectedShow.id}
+                title={selectedShow.title}
+                description={`${selectedShow.description} ${selectedShow.episodes.slice(0, 3).map((e) => `${e.title}: ${e.description || ""}`).join(" ")}`}
+                compact
+              />
+            </div>
           </div>
         </div>
 

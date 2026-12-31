@@ -58,16 +58,23 @@ import com.example.data.model.WatchHistoryEntity
 import com.example.data.model.WatchlistEntity
 import com.example.data.model.WeeklyHeroEngine
 import com.example.data.model.WeeklyHeroSpotlight
+import com.example.data.model.AiMoodUiState
+import com.example.data.model.EpisodeRecapUiState
+import com.example.data.model.NewsDigestUiState
+import com.example.data.model.NewsRegionPillar
+import com.example.data.model.SportsNewsUiState
 import com.example.data.network.AiCatalogFinderService
 import com.example.data.network.AiFinderUiState
 import com.example.data.network.ArchiveVodDiscoveryService
 import com.example.data.network.BundledCatalogLoader
 import com.example.data.network.GlobalFreeMediaAndRadarService
+import com.example.data.network.LiveSportsAndNewsService
 import com.example.data.network.LyngsatSyncService
 import com.example.data.network.M3uDiscoveryService
 import com.example.data.network.M3uRepoSource
 import com.example.data.network.MegaCatalogCoordinator
 import com.example.data.network.MegaCatalogState
+import com.example.data.network.SauraAiCompanionService
 import com.example.data.remote.FirestoreCommunityRepository
 import com.example.data.remote.FirestoreStreamRepository
 import com.example.data.repository.ChannelRepository
@@ -422,6 +429,17 @@ class OttViewModel(
     private val autoFailedStreamIds = LinkedHashSet<String>()
     private var autoBackupHopCount: Int = 0
     private var failoverJob: Job? = null
+
+    private val liveSportsNewsService = LiveSportsAndNewsService()
+    private val sauraAiCompanionService = SauraAiCompanionService()
+    private val _sportsNewsState = MutableStateFlow<SportsNewsUiState>(SportsNewsUiState.Idle)
+    val sportsNewsState: StateFlow<SportsNewsUiState> = _sportsNewsState
+    private val _aiMoodState = MutableStateFlow<AiMoodUiState>(AiMoodUiState.Idle)
+    val aiMoodState: StateFlow<AiMoodUiState> = _aiMoodState
+    private val _episodeRecapStates = MutableStateFlow<Map<String, EpisodeRecapUiState>>(emptyMap())
+    val episodeRecapStates: StateFlow<Map<String, EpisodeRecapUiState>> = _episodeRecapStates
+    private val _newsDigestState = MutableStateFlow<NewsDigestUiState>(NewsDigestUiState.Idle)
+    val newsDigestState: StateFlow<NewsDigestUiState> = _newsDigestState
 
     private val isBootstrappedAdmin: Boolean =
         isDemoMode || FirestoreStreamRepository.isBootstrappedAdmin(currentUserEmail, isEmailVerified)
@@ -4079,6 +4097,116 @@ class OttViewModel(
 
     fun clearAiCatalogFinder() {
         aiFinderStateFlow.value = AiFinderUiState.Idle
+    }
+
+    // ---- Live Sports Tracker, Breaking News Desk & AI Mood / Recaps ----
+
+    fun refreshSportsAndNews(forceLoadingIndicator: Boolean = false) {
+        viewModelScope.launch {
+            if (forceLoadingIndicator || _sportsNewsState.value is SportsNewsUiState.Idle || _sportsNewsState.value is SportsNewsUiState.Error) {
+                _sportsNewsState.value = SportsNewsUiState.Loading
+            }
+            try {
+                val snapshot = liveSportsNewsService.fetchLiveSnapshot()
+                val timeLabel = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+                _sportsNewsState.value = SportsNewsUiState.Ready(
+                    matches = snapshot.matches,
+                    headlines = snapshot.headlines,
+                    updatedAtLabel = timeLabel
+                )
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (_sportsNewsState.value !is SportsNewsUiState.Ready) {
+                    _sportsNewsState.value = SportsNewsUiState.Error(
+                        e.localizedMessage ?: "Live sports & news feeds are temporarily unavailable."
+                    )
+                }
+            }
+        }
+    }
+
+    fun resolveChannelForSportsOrNews(
+        query: String,
+        region: NewsRegionPillar,
+        isNews: Boolean
+    ): ChannelEntity? = LiveSportsAndNewsService.resolveChannelForSportOrNews(
+        query = query,
+        regionHint = region,
+        catalog = uiState.value.allChannels,
+        isNews = isNews
+    )?.channel
+
+    fun generateMoodPlaylist(moodPrompt: String) {
+        val clean = moodPrompt.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            _aiMoodState.value = AiMoodUiState.Loading
+            try {
+                val result = sauraAiCompanionService.curateMoodPlaylist(clean, uiState.value.allChannels)
+                _aiMoodState.value = AiMoodUiState.Success(
+                    moodPrompt = clean,
+                    rationale = result.rationale,
+                    picks = result.picks
+                )
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _aiMoodState.value = AiMoodUiState.Error(
+                    e.localizedMessage ?: "Mood curation is temporarily unavailable."
+                )
+            }
+        }
+    }
+
+    fun clearMoodPlaylist() {
+        _aiMoodState.value = AiMoodUiState.Idle
+    }
+
+    fun generateSpoilerSafeRecap(
+        itemId: String,
+        title: String,
+        category: String,
+        description: String,
+        progressPct: Int
+    ) {
+        val current = _episodeRecapStates.value[itemId]
+        if (current is EpisodeRecapUiState.Ready || current is EpisodeRecapUiState.Loading) return
+        viewModelScope.launch {
+            _episodeRecapStates.update { it + (itemId to EpisodeRecapUiState.Loading) }
+            try {
+                val recap = sauraAiCompanionService.generateSpoilerSafeRecap(
+                    itemId = itemId,
+                    title = title,
+                    category = category,
+                    description = description,
+                    progressPct = progressPct
+                )
+                _episodeRecapStates.update { it + (itemId to EpisodeRecapUiState.Ready(recap)) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _episodeRecapStates.update {
+                    it + (itemId to EpisodeRecapUiState.Error(
+                        e.localizedMessage ?: "Recap unavailable right now."
+                    ))
+                }
+            }
+        }
+    }
+
+    fun summarizeBreakingNewsHeadlines() {
+        val ready = _sportsNewsState.value as? SportsNewsUiState.Ready ?: return
+        if (ready.headlines.isEmpty()) return
+        viewModelScope.launch {
+            _newsDigestState.value = NewsDigestUiState.Loading
+            try {
+                val digest = sauraAiCompanionService.summarizeBreakingNews(ready.headlines)
+                _newsDigestState.value = NewsDigestUiState.Ready(digest)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _newsDigestState.value = NewsDigestUiState.Error(
+                    e.localizedMessage ?: "Calm digest is temporarily unavailable."
+                )
+            }
+        }
     }
 
     fun selectVideoQuality(preset: VideoQualityPreset) = playerManager.selectVideoQuality(preset)

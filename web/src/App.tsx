@@ -35,6 +35,7 @@ import {
   Sliders,
   Star,
   ThumbsUp,
+  Trophy,
   Tv,
   User as UserIcon,
   Volume2,
@@ -56,9 +57,11 @@ import {
 import { ComedyVaultView } from "./components/ComedyVaultView";
 import { FlagBadge } from "./components/FlagBadge";
 import { GlobalCommandModal } from "./components/GlobalCommandModal";
+import { MoodPickerPanel } from "./components/MoodPickerPanel";
 import { SeriesDrawerModal } from "./components/SeriesDrawerModal";
 import { GridSkeleton, HeroSkeleton, PageSkeleton } from "./components/Skeletons";
 import { SmartMediaImage } from "./components/SmartMediaImage";
+import { SportsAndNewsView } from "./components/SportsAndNewsView";
 import { ThemeStudioPanel } from "./components/ThemeStudioPanel";
 import { UnifiedPlayer } from "./components/UnifiedPlayer";
 import { applyThemeToDocument } from "./data/themePresets";
@@ -737,7 +740,9 @@ export function App() {
 
   // Lazy-ensure shard when user switches to a specific tab quickly
   useEffect(() => {
-    if (activeTab === "LIVE_TV" || activeTab === "GUIDE") void ensureShardLoaded("live");
+    if (activeTab === "LIVE_TV" || activeTab === "GUIDE" || activeTab === "SPORTS_NEWS") {
+      void ensureShardLoaded("live");
+    }
     if (activeTab === "CINEMA") {
       void ensureShardLoaded("cinema");
       void ensureShardLoaded("series");
@@ -1792,6 +1797,7 @@ export function App() {
           items: [
             { id: "HOME", label: "Home", icon: Home },
             { id: "LIVE_TV", label: "Live TV", icon: Tv },
+            { id: "SPORTS_NEWS", label: "Sports & News", icon: Trophy },
             { id: "GUIDE", label: "Live Guide", icon: Calendar },
             { id: "CINEMA", label: "Cinema & Series", icon: Film },
             ...(shortsItems.length >= 12
@@ -2170,11 +2176,20 @@ export function App() {
                 <button type="button" className="pill-btn compact" onClick={() => setActiveTab("STUDY")}>
                   Study Lounge
                 </button>
+                <button type="button" className="pill-btn compact" onClick={() => setActiveTab("SPORTS_NEWS")}>
+                  <Trophy size={13} /> Sports &amp; News
+                </button>
                 <button type="button" className="pill-btn compact" onClick={() => setActiveTab("REVIEWS")}>
                   <Newspaper size={13} /> Reviews
                 </button>
               </div>
             </section>
+
+            <MoodPickerPanel
+              catalog={visibleCatalog}
+              onPlayItem={(item) => handleLaunchPlayerItem(item)}
+              onSaveItem={(item) => void handleToggleFavorite(item)}
+            />
 
             {catalogLoading && freshDropItems.length === 0 && (
               <GridSkeleton count={6} ratio="ratio-wide" />
@@ -2720,6 +2735,16 @@ export function App() {
 
             {renderMediaRail("Sports & Partner Portals", sportsItems, "LIVE_TV", "wide")}
             {renderMediaRail("Kids & Family Cartoons", kidsItems, "KIDS", "wide")}
+          </div>
+        )}
+
+        {activeTab === "SPORTS_NEWS" && (
+          <div className="page-container">
+            <SportsAndNewsView
+              liveChannels={liveTvItems}
+              onPlayChannel={(item) => handleLaunchPlayerItem(item)}
+              onStatusToast={showToast}
+            />
           </div>
         )}
 

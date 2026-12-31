@@ -18,11 +18,13 @@ import {
   getSouthIndianHindiDubMovies,
 } from "../server/regionalCuratedCatalog.js";
 import type {
+  BreakingHeadlineItem,
   CatalogItem,
   CatalogMeta,
   CatalogSourceStatus,
   CriticReviewFeedItem,
   HomeShard,
+  LiveMatchEvent,
   PodcastShow,
   RegionPillar,
   ReleaseRadarItem,
@@ -37,6 +39,7 @@ import {
   crawlTvMazeRadar,
 } from "./crawlSources.js";
 import { crawlAudioStories, type AudioStoryShowSeed } from "./audioStoriesCrawler.js";
+import { crawlSportsAndBreakingNews } from "../server/sportsNewsFeed.js";
 import {
   cleanDisplayTitle,
   computeValueScore,
@@ -175,6 +178,11 @@ async function main() {
   console.log("Running SauraTV automated daily crawler...");
   const prevAudioStories = readPreviousJson<{ shows?: AudioStoryShowSeed[] }>("audioStories.json", {}).shows || [];
 
+  const prevSportsNews = readPreviousJson<{
+    matches?: LiveMatchEvent[];
+    headlines?: BreakingHeadlineItem[];
+  }>("sportsNews.json", {});
+
   const [
     reviewCrawl,
     ytStudioCrawl,
@@ -184,6 +192,7 @@ async function main() {
     iptvCrawl,
     radioCrawl,
     audioStoryCrawl,
+    sportsNewsCrawl,
   ] = await Promise.all([
     crawlRealCriticReviews(),
     crawlStudioYouTubeMovies(),
@@ -193,6 +202,7 @@ async function main() {
     crawlLiveTvExtras(),
     crawlRadioBrowserTop(),
     crawlAudioStories(prevAudioStories),
+    crawlSportsAndBreakingNews(),
   ]);
 
   sourceHealth.push(
@@ -208,7 +218,8 @@ async function main() {
       ok: audioStoryCrawl.shows.length >= 20,
       count: audioStoryCrawl.shows.reduce((acc, s) => acc + s.episodes.length, 0),
       note: `${audioStoryCrawl.shows.length} shows (${audioStoryCrawl.healthyCount} live, ${audioStoryCrawl.failedFeeds.length} cached/skipped)`,
-    }
+    },
+    ...sportsNewsCrawl.statuses
   );
 
   // Resilient carry-forward if any upstream feed was temporarily unreachable during build
@@ -227,6 +238,11 @@ async function main() {
 
   const finalAudioStoryShows: AudioStoryShowSeed[] =
     audioStoryCrawl.shows.length >= 15 ? audioStoryCrawl.shows : prevAudioStories;
+
+  const finalSportsMatches: LiveMatchEvent[] =
+    sportsNewsCrawl.matches.length >= 4 ? sportsNewsCrawl.matches : prevSportsNews.matches || [];
+  const finalBreakingHeadlines: BreakingHeadlineItem[] =
+    sportsNewsCrawl.headlines.length >= 6 ? sportsNewsCrawl.headlines : prevSportsNews.headlines || [];
 
   // Merge verified local base + open edu vaults + live crawled items
   const localBase = loadVerifiedCatalog();
@@ -561,6 +577,11 @@ async function main() {
     "shorts.json": writeShard("shorts.json", { generatedAt, items: shortsItems }),
     "kids.json": writeShard("kids.json", { generatedAt, items: kidsItems }),
     "audioStories.json": writeShard("audioStories.json", { generatedAt, shows: finalAudioStoryShows }),
+    "sportsNews.json": writeShard("sportsNews.json", {
+      generatedAt,
+      matches: finalSportsMatches,
+      headlines: finalBreakingHeadlines,
+    }),
   };
 
   // Keep a slim legacy static-catalog.json pointing to the freshest balanced top items for Studio import fallback

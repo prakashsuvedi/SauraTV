@@ -27,6 +27,9 @@ object ReviewsRoute
 object StudyGroupsRoute
 
 @Serializable
+object SportsNewsRoute
+
+@Serializable
 object SettingsRoute
 
 @Serializable

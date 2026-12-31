@@ -3063,6 +3063,8 @@ fun MediaDetailPreviewSheet(
     onShareClick: (() -> Unit)? = null,
     onOpenSeriesEpisodes: (() -> Unit)? = null,
     onOpenReviewsClick: (() -> Unit)? = null,
+    recapState: com.example.data.model.EpisodeRecapUiState = com.example.data.model.EpisodeRecapUiState.Idle,
+    onRequestRecap: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val ch = item.channel
@@ -3222,6 +3224,15 @@ fun MediaDetailPreviewSheet(
                     text = ch.description,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (onRequestRecap != null && ch.contentType != ContentSourceType.LIVE_TV && ch.contentType != ContentSourceType.RADIO_FM) {
+                SpoilerSafeRecapBlock(
+                    itemId = ch.id,
+                    progressPct = 0,
+                    recapState = recapState,
+                    onRequestRecap = onRequestRecap
                 )
             }
 
@@ -3624,6 +3635,8 @@ fun SeriesDetailSheet(
     currentChannelId: String? = null,
     watchHistory: List<WatchHistoryEntity> = emptyList(),
     onEpisodeClick: (ChannelWithPrograms) -> Unit,
+    recapState: com.example.data.model.EpisodeRecapUiState = com.example.data.model.EpisodeRecapUiState.Idle,
+    onRequestRecap: ((progressPct: Int) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val seasons = remember(series.seriesId, series.episodes.size) { series.seasons }
@@ -3764,6 +3777,21 @@ fun SeriesDetailSheet(
                         )
                     }
                 }
+            }
+
+            if (onRequestRecap != null) {
+                val watchedEpisodes = series.episodes.count { historyByStreamId[it.channel.id]?.completed == true }
+                val progressPct = if (series.episodes.isNotEmpty()) {
+                    ((watchedEpisodes * 100f) / series.episodes.size).toInt()
+                } else {
+                    0
+                }
+                SpoilerSafeRecapBlock(
+                    itemId = series.seriesId,
+                    progressPct = progressPct,
+                    recapState = recapState,
+                    onRequestRecap = { onRequestRecap(progressPct) }
+                )
             }
 
             if (ctaEpisode != null) {

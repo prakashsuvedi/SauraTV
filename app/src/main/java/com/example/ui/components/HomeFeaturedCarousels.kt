@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SportsCricket
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Card
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import com.example.ui.theme.VerifiedEmerald
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -748,42 +750,59 @@ fun HomeDailyHabitQuickBar(
     onLiveTvClick: () -> Unit,
     onNightStoriesClick: () -> Unit,
     onKidsCornerClick: () -> Unit,
+    onSportsNewsClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .testTag("home_daily_habit_bar"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        HabitShortcutTile(
-            icon = Icons.Default.LiveTv,
-            title = "Live TV",
-            subtitle = if (nepaliLiveCount > 0 || indiaLiveCount > 0) "NP $nepaliLiveCount • IN $indiaLiveCount" else "NP • IN • Global",
-            accent = MaterialTheme.colorScheme.primary,
-            onClick = onLiveTvClick,
-            tag = "habit_live_tv",
-            modifier = Modifier.weight(1f)
-        )
-        HabitShortcutTile(
-            icon = Icons.Default.AutoStories,
-            title = "Night Stories",
-            subtitle = "NP • HI • EN",
-            accent = MaterialTheme.colorScheme.tertiary,
-            onClick = onNightStoriesClick,
-            tag = "habit_night_stories",
-            modifier = Modifier.weight(1f)
-        )
-        HabitShortcutTile(
-            icon = Icons.Default.ChildCare,
-            title = "Kids Corner",
-            subtitle = "PIN • Ad-Free",
-            accent = MaterialTheme.colorScheme.secondary,
-            onClick = onKidsCornerClick,
-            tag = "habit_kids_corner",
-            modifier = Modifier.weight(1f)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            HabitShortcutTile(
+                icon = Icons.Default.LiveTv,
+                title = "Live TV",
+                subtitle = if (nepaliLiveCount > 0 || indiaLiveCount > 0) "NP $nepaliLiveCount • IN $indiaLiveCount" else "NP • IN • Global",
+                accent = MaterialTheme.colorScheme.primary,
+                onClick = onLiveTvClick,
+                tag = "habit_live_tv",
+                modifier = Modifier.weight(1f)
+            )
+            HabitShortcutTile(
+                icon = Icons.Default.AutoStories,
+                title = "Night Stories",
+                subtitle = "NP • HI • EN",
+                accent = MaterialTheme.colorScheme.tertiary,
+                onClick = onNightStoriesClick,
+                tag = "habit_night_stories",
+                modifier = Modifier.weight(1f)
+            )
+            HabitShortcutTile(
+                icon = Icons.Default.ChildCare,
+                title = "Kids Corner",
+                subtitle = "PIN • Ad-Free",
+                accent = MaterialTheme.colorScheme.secondary,
+                onClick = onKidsCornerClick,
+                tag = "habit_kids_corner",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (onSportsNewsClick != null) {
+            HabitShortcutTile(
+                icon = Icons.Default.SportsCricket,
+                title = "Live Sports Tracker & Calm Breaking News Desk",
+                subtitle = "Cricket & Football scores (60s live) • Nepal, India & Global TV",
+                accent = VerifiedEmerald,
+                onClick = onSportsNewsClick,
+                tag = "habit_sports_news",
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 

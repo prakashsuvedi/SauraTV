@@ -4,6 +4,7 @@ import { regionFlagCode, regionLabel } from "../services/shardClient";
 import type { CatalogItem, SeriesShowGroup, WatchHistoryEntry } from "../types";
 import { FlagBadge } from "./FlagBadge";
 import { SmartMediaImage } from "./SmartMediaImage";
+import { SpoilerRecapBox } from "./SpoilerRecapBox";
 
 type EpisodeSortOrder = "OLDEST" | "NEWEST" | "EP_ASC" | "TITLE_ASC" | "TITLE_DESC";
 
@@ -186,6 +187,15 @@ export function SeriesDrawerModal({
                 </div>
               </div>
             )}
+            <div style={{ marginTop: 10 }}>
+              <SpoilerRecapBox
+                itemId={show.seriesId}
+                title={show.title}
+                description={`${show.description} ${visibleEpisodes.slice(0, 3).map((e) => `${e.name}: ${e.description}`).join(" ")}`}
+                progressPct={pct}
+                compact
+              />
+            </div>
           </div>
         </div>
 
