@@ -6,111 +6,465 @@ import {
   generateRollingEpg,
   loadCuratedCinemaRankings,
   loadVerifiedCatalog,
-  type CatalogItem,
+  type CatalogItem as ServerCatalogItem,
 } from "../server/catalogLoader.js";
 import {
   curatedRecentAcclaimedMoviesAndSeries,
   starterOpenEducationAndVaults,
 } from "../server/globalRadarAndVaults.js";
+import type {
+  CatalogItem,
+  CatalogMeta,
+  CatalogSourceStatus,
+  CriticReviewFeedItem,
+  HomeShard,
+  PodcastShow,
+  RegionPillar,
+  ReleaseRadarItem,
+} from "../src/types.js";
+import {
+  crawlArchiveFreeMovies,
+  crawlLiveTvExtras,
+  crawlPodcastShows,
+  crawlRadioBrowserTop,
+  crawlRealCriticReviews,
+  crawlStudioYouTubeMovies,
+  crawlTvMazeRadar,
+} from "./crawlSources.js";
+import {
+  cleanDisplayTitle,
+  computeValueScore,
+  dedupeLiveChannels,
+  equalQuotaBlend,
+  groupSeriesShows,
+  normalizeLanguage,
+  REGION_PILLARS,
+  resolveRegionPillar,
+} from "./valueEngine.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.resolve(__dirname, "../public");
-const outputFile = path.join(publicDir, "static-catalog.json");
+const dataDir = path.join(publicDir, "data");
 
 const BAD_LOGO_RE =
   /lyngsat\.com\/logo\/|images\.icc-cricket\.com|6-4K00Hb1x0|archive\.org\/services\/img\/Charade_1963_restored/i;
 
-function sanitizeItem(item: CatalogItem): CatalogItem {
-  const logo = (item.logoUrl || "").trim();
-  const cleanLogo = logo && !BAD_LOGO_RE.test(logo) ? logo : "";
-  return cleanLogo === item.logoUrl ? item : { ...item, logoUrl: cleanLogo };
+const STUDY_RE =
+  /\b(mit\s+\d|mit\s+ocw|opencourseware|nptel|iit\b|stanford|harvard|coursera|khan\s+academy|ted-ed|lecture|course|tutorial|syllabus|linear\s+algebra|algorithms?|machine\s+learning|calculus|physics\s+lecture|exam\s+prep|study\s*&\s*open\s*courses|study\s+group|classroom|university\s+lecture|professor)\b/i;
+
+const KIDS_RE =
+  /\b(kids?|cartoon|animation|animated|nursery|rhymes?|motu|patlu|mr\s*bean|peppa|chhota\s*bheem|doraemon|tom\s*(?:&|and)\s*jerry|disney\s*junior|nick\s*jr|pogo|cartoon\s*network|disney\s*channel|family\s*animation|bedtime|bal\s*katha|panchatantra|fairy\s*tale)\b/i;
+
+const SHORTS_RE = /\b(shorts?|reels?|tiktok|clip|teaser|promo|highlights?)\b/i;
+
+function isStudy(item: CatalogItem): boolean {
+  if (item.editorialSlot === "STUDY_FEATURED") return true;
+  if (/study|education/i.test(item.category)) return true;
+  return STUDY_RE.test(`${item.name} ${item.category} ${item.genresCsv} ${item.sourceOrigin}`);
 }
 
-function qualityRank(a: CatalogItem, b: CatalogItem): number {
-  const aFeat = a.isFeatured ? 1 : 0;
-  const bFeat = b.isFeatured ? 1 : 0;
-  if (aFeat !== bFeat) return bFeat - aFeat;
-  const aLogo = a.logoUrl ? 1 : 0;
-  const bLogo = b.logoUrl ? 1 : 0;
-  if (aLogo !== bLogo) return bLogo - aLogo;
+function isKids(item: CatalogItem): boolean {
+  if (isStudy(item) || item.sourceType === "RADIO_FM" || item.sourceType === "PODCAST") return false;
+  if (item.maturityRating === "PG-13" || item.maturityRating === "TV-14") return false;
+  return KIDS_RE.test(`${item.name} ${item.category} ${item.genresCsv}`);
+}
+
+function isShorts(item: CatalogItem): boolean {
+  if (isStudy(item) || item.sourceType === "VOD" || item.sourceType === "LIVE_TV" || item.sourceType === "RADIO_FM" || item.sourceType === "PODCAST") {
+    return false;
+  }
+  if (item.sourceType === "TIKTOK") return true;
+  const dur = (item.durationLabel || "").toLowerCase();
+  const isShortDur = /^([0-9]|[1-2]\d)\s*(?:s|sec|m|min)\b/.test(dur) && !dur.includes("h");
+  const isMovieWord = /\b(full\s+movie|official\s+movie|feature\s+film|classic\s+cinema)\b/i.test(item.name);
   return (
-    (b.criticPositivePct ?? 0) - (a.criticPositivePct ?? 0) ||
-    b.ratingScore - a.ratingScore ||
-    b.reviewCount - a.reviewCount
+    SHORTS_RE.test(`${item.name} ${item.genresCsv}`) ||
+    (item.sourceType === "YOUTUBE" && !item.seriesId && !isMovieWord && (isShortDur || /comedy|music|clip|highlights|song/i.test(item.category)))
   );
 }
 
-const base = loadVerifiedCatalog();
-const vaults = starterOpenEducationAndVaults();
-const merged = new Map<string, CatalogItem>();
-for (const item of base) merged.set(item.id, sanitizeItem(item));
-for (const v of vaults) {
-  if (!merged.has(v.id)) merged.set(v.id, sanitizeItem(v));
-}
-
-const allItems = Array.from(merged.values());
-
-// Build a deeply balanced Live TV set across countries and categories so users see rich choice.
-const liveAll = allItems.filter((i) => i.sourceType === "LIVE_TV").sort(qualityRank);
-const livePicked = new Map<string, CatalogItem>();
-
-const pushLive = (subset: CatalogItem[], max: number) => {
-  let added = 0;
-  for (const ch of subset) {
-    if (livePicked.has(ch.id)) continue;
-    livePicked.set(ch.id, ch);
-    added += 1;
-    if (added >= max) break;
+function readPreviousJson<T>(filename: string, fallback: T): T {
+  try {
+    const p = path.join(dataDir, filename);
+    if (!fs.existsSync(p)) return fallback;
+    return JSON.parse(fs.readFileSync(p, "utf8")) as T;
+  } catch {
+    return fallback;
   }
-};
-
-// Priority countries & languages
-pushLive(liveAll.filter((c) => c.countryCode === "np" || c.language.toLowerCase().includes("nepali")), 60);
-pushLive(liveAll.filter((c) => c.countryCode === "in"), 220);
-pushLive(liveAll.filter((c) => c.countryCode === "us"), 140);
-pushLive(liveAll.filter((c) => c.countryCode === "gb"), 45);
-// Category balance across global broadcasters
-for (const cat of ["News", "Sports", "Movies", "Entertainment", "Music", "Devotional", "Kids", "Comedy", "Infotainment"]) {
-  pushLive(liveAll.filter((c) => c.category.toLowerCase() === cat.toLowerCase()), 75);
 }
-// Fill up to 900 total Live TV channels with highest quality & valid logos
-pushLive(liveAll, Math.max(0, 900 - livePicked.size));
 
-const selectedByOtherType = (sourceType: string, max: number) =>
-  allItems
-    .filter((i) => i.sourceType === sourceType)
-    .sort(qualityRank)
-    .slice(0, max);
+function writeShard(filename: string, payload: unknown): number {
+  const raw = JSON.stringify(payload);
+  fs.writeFileSync(path.join(dataDir, filename), raw);
+  return Buffer.byteLength(raw, "utf8");
+}
 
-const selectedItems: CatalogItem[] = [
-  ...Array.from(livePicked.values()),
-  ...selectedByOtherType("VOD", 320),
-  ...selectedByOtherType("YOUTUBE", 280),
-  ...selectedByOtherType("TIKTOK", 80),
-  ...selectedByOtherType("RADIO_FM", 160),
-  ...selectedByOtherType("PODCAST", 120),
-];
+function enrichItem(raw: ServerCatalogItem | CatalogItem): CatalogItem {
+  const cast = raw as CatalogItem;
+  const logo = (cast.logoUrl || "").trim();
+  const cleanLogo = logo && !BAD_LOGO_RE.test(logo) ? logo : "";
+  const poster = (cast.posterUrl || "").trim();
+  const cleanPoster = poster && !BAD_LOGO_RE.test(poster) ? poster : "";
+  const cleanName = cleanDisplayTitle(cast.name || "Untitled");
+  const normalizedLang = normalizeLanguage(cast.language, cast.countryCode, cleanName, cast.genresCsv);
+  const regionPillar = cast.regionPillar || resolveRegionPillar({
+    countryCode: cast.countryCode,
+    language: normalizedLang,
+    name: cleanName,
+    sourceOrigin: cast.sourceOrigin,
+  });
 
-const finalMap = new Map<string, CatalogItem>();
-for (const item of selectedItems) finalMap.set(item.id, item);
-// Always include open edu vaults & world classics
-for (const v of vaults) finalMap.set(v.id, sanitizeItem(v));
-const finalItems = Array.from(finalMap.values());
+  const base: CatalogItem = {
+    ...cast,
+    name: cleanName,
+    logoUrl: cleanLogo,
+    posterUrl: cleanPoster || undefined,
+    language: normalizedLang,
+    regionPillar,
+  };
+  return {
+    ...base,
+    valueScore: computeValueScore(base),
+  };
+}
 
-const payload = {
-  generatedAt: new Date().toISOString(),
-  items: finalItems,
-  freeVaults: vaults.map(sanitizeItem),
-  rankings: loadCuratedCinemaRankings(),
-  nepaliRecentTop: CURATED_NEPALI_RECENT_TOP,
-  radar: curatedRecentAcclaimedMoviesAndSeries(),
-  epg: generateRollingEpg(Array.from(livePicked.values()).slice(0, 140)),
-};
+async function main() {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const generatedAt = new Date().toISOString();
+  const sourceHealth: CatalogSourceStatus[] = [];
 
-fs.mkdirSync(publicDir, { recursive: true });
-fs.writeFileSync(outputFile, JSON.stringify(payload));
-const byType: Record<string, number> = {};
-for (const i of finalItems) byType[i.sourceType] = (byType[i.sourceType] || 0) + 1;
-console.log(
-  `Exported static-catalog.json (${finalItems.length} items, ${JSON.stringify(byType)}, ${payload.radar.length} radar, ${payload.epg.length} epg)`
-);
+  console.log("Running SauraTV automated daily crawler...");
+  const [
+    reviewCrawl,
+    ytStudioCrawl,
+    archiveCrawl,
+    tvMazeCrawl,
+    podcastCrawl,
+    iptvCrawl,
+    radioCrawl,
+  ] = await Promise.all([
+    crawlRealCriticReviews(),
+    crawlStudioYouTubeMovies(),
+    crawlArchiveFreeMovies(),
+    crawlTvMazeRadar(),
+    crawlPodcastShows(),
+    crawlLiveTvExtras(),
+    crawlRadioBrowserTop(),
+  ]);
+
+  sourceHealth.push(
+    ...reviewCrawl.statuses,
+    ...ytStudioCrawl.statuses,
+    archiveCrawl.status,
+    tvMazeCrawl.status,
+    ...podcastCrawl.statuses,
+    iptvCrawl.status,
+    radioCrawl.status
+  );
+
+  // Resilient carry-forward if any upstream feed was temporarily unreachable during build
+  const prevReviews = readPreviousJson<{ items?: CriticReviewFeedItem[] }>("reviews.json", {}).items || [];
+  const prevPodcasts = readPreviousJson<{ shows?: PodcastShow[] }>("podcasts.json", {}).shows || [];
+
+  const finalReviews: CriticReviewFeedItem[] =
+    reviewCrawl.items.length >= 8
+      ? reviewCrawl.items
+      : [...reviewCrawl.items, ...prevReviews.filter((p) => !reviewCrawl.items.some((n) => n.url === p.url))].slice(0, 65);
+
+  const finalPodcastShows: PodcastShow[] =
+    podcastCrawl.shows.length >= 10
+      ? podcastCrawl.shows
+      : [...podcastCrawl.shows, ...prevPodcasts.filter((p) => !podcastCrawl.shows.some((n) => n.feedUrl === p.feedUrl))].slice(0, 44);
+
+  // Merge verified local base + open edu vaults + live crawled items
+  const localBase = loadVerifiedCatalog();
+  const vaults = starterOpenEducationAndVaults();
+  const mergedMap = new Map<string, CatalogItem>();
+
+  for (const item of localBase) {
+    const e = enrichItem(item);
+    mergedMap.set(e.id, e);
+  }
+  for (const v of vaults) {
+    const e = enrichItem(v);
+    mergedMap.set(e.id, e);
+  }
+  for (const item of [...ytStudioCrawl.items, ...archiveCrawl.items, ...iptvCrawl.items, ...radioCrawl.items]) {
+    const e = enrichItem(item);
+    if (!mergedMap.has(e.id)) mergedMap.set(e.id, e);
+  }
+
+  const allItems = Array.from(mergedMap.values());
+
+  // 1. LIVE TV (strictly deduplicated + equal-quota blended + healthy ranked first)
+  const rawLive = allItems.filter((i) => i.sourceType === "LIVE_TV");
+  const dedupedLive = dedupeLiveChannels(rawLive).map((c) => ({
+    ...c,
+    valueScore: computeValueScore(c),
+  }));
+  const liveBlended = equalQuotaBlend(
+    dedupedLive,
+    (c) => c.regionPillar || "GLOBAL",
+    (c) => c.valueScore || 0,
+    920
+  );
+
+  // 2. STUDY (strictly isolated)
+  const studyItems = allItems
+    .filter((i) => isStudy(i))
+    .sort((a, b) => (b.valueScore || 0) - (a.valueScore || 0));
+
+  // 3. SHORTS (strictly isolated)
+  const shortsItems = equalQuotaBlend(
+    allItems.filter((i) => isShorts(i)),
+    (c) => c.regionPillar || "GLOBAL",
+    (c) => c.valueScore || 0,
+    80
+  );
+
+  // 4. CINEMA & SERIES (zero teaching/shorts/live/audio leakage!)
+  const cinemaPool = allItems.filter(
+    (i) =>
+      (i.sourceType === "VOD" || i.sourceType === "YOUTUBE") &&
+      !isStudy(i) &&
+      !isShorts(i) &&
+      !/\b(official\s+trailer|teaser\s+trailer|available\s+on\s+dgo)\b/i.test(i.name)
+  );
+  const cinemaBlended = equalQuotaBlend(
+    cinemaPool,
+    (c) => c.regionPillar || "GLOBAL",
+    (c) => c.valueScore || 0,
+    460
+  );
+
+  // 5. SERIES SHOW GROUPS (grouped by show instead of scattered episodes!)
+  const seriesEpisodesPool = cinemaPool.filter(
+    (i) =>
+      Boolean(i.seriesId) ||
+      /\b(season\s*\d|s\d+\s*e\d+|episode\s*\d|ep\.?\s*\d+|web\s*series|classic\s+tv)\b/i.test(
+        `${i.name} ${i.category} ${i.genresCsv}`
+      )
+  );
+  const seriesGroups = groupSeriesShows(seriesEpisodesPool.filter((e) => Boolean(e.seriesId)));
+  const seriesBlended = equalQuotaBlend(
+    seriesGroups,
+    (s) => s.regionPillar,
+    (s) => s.valueScore,
+    80
+  );
+
+  // 6. KIDS (strict G/PG kid-safe)
+  const kidsItems = equalQuotaBlend(
+    allItems.filter((i) => isKids(i)),
+    (c) => c.regionPillar || "GLOBAL",
+    (c) => c.valueScore || 0,
+    80
+  );
+
+  // 7. RADIO FM (prefer fresh Radio Browser top-voted + verified base, deduplicated)
+  const radioMap = new Map<string, CatalogItem>();
+  for (const r of allItems.filter((i) => i.sourceType === "RADIO_FM")) {
+    const key = r.name.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const existing = radioMap.get(key);
+    if (!existing || (r.valueScore || 0) > (existing.valueScore || 0)) {
+      radioMap.set(key, r);
+    }
+  }
+  const radioBlended = equalQuotaBlend(
+    Array.from(radioMap.values()),
+    (c) => c.regionPillar || "GLOBAL",
+    (c) => c.valueScore || 0,
+    160
+  );
+
+  // 8. RELEASE RADAR (TVmaze live premieres + curated acclaimed global/regional titles)
+  const curatedRadar: ReleaseRadarItem[] = curatedRecentAcclaimedMoviesAndSeries().map((r) => {
+    const region = resolveRegionPillar({ language: r.language, name: r.title });
+    return {
+      ...r,
+      regionPillar: region,
+      valueScore: Math.round((r.positiveConsensusPct * 0.8 + 16) * 10) / 10,
+    };
+  });
+  const seenRadar = new Set<string>();
+  const radarCombined: ReleaseRadarItem[] = [];
+  for (const r of [...tvMazeCrawl.items, ...curatedRadar]) {
+    const k = r.title.toLowerCase();
+    if (seenRadar.has(k)) continue;
+    seenRadar.add(k);
+    radarCombined.push(r);
+  }
+  const radarBlended = equalQuotaBlend(
+    radarCombined,
+    (r) => r.regionPillar || "GLOBAL",
+    (r) => r.valueScore || r.positiveConsensusPct,
+    36
+  );
+
+  // Match real critic reviews to playable titles inside SauraTV when titles overlap
+  const playableLookup = cinemaBlended.map((c) => ({
+    id: c.id,
+    key: c.name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(),
+  }));
+  const enrichedReviews: CriticReviewFeedItem[] = finalReviews.map((rev) => {
+    const revTitle = rev.title.toLowerCase();
+    const hit = playableLookup.find((p) => p.key.length >= 6 && revTitle.includes(p.key));
+    return hit ? { ...rev, matchedStreamId: hit.id } : rev;
+  });
+
+  // Balanced Podcasts
+  const balancedPodcasts = equalQuotaBlend(
+    finalPodcastShows,
+    (p) => p.regionPillar,
+    (p) => p.valueScore,
+    48
+  );
+
+  // Balanced Reviews
+  const balancedReviews = equalQuotaBlend(
+    enrichedReviews,
+    (r) => r.regionPillar,
+    (r) => Date.parse(r.publishedAtIso) + (r.sentiment === "POSITIVE" ? 43_200_000 : 0),
+    65
+  );
+
+  // Fresh Drops (automatically extracted from last 14 days studio uploads, latest items)
+  const freshDrops = equalQuotaBlend(
+    cinemaBlended.filter((c) => c.isFreshDrop || c.releaseYear >= new Date().getUTCFullYear() - 1),
+    (c) => c.regionPillar || "GLOBAL",
+    (c) => c.valueScore || 0,
+    20
+  );
+
+  // Automatic Hero Spotlight (2 Nepal, 2 India, 2 West, 2 Global highest-value items with valid artwork!)
+  const heroCandidates = [...cinemaBlended, ...liveBlended.slice(0, 60)].filter(
+    (c) => Boolean(c.posterUrl || c.logoUrl) && !isStudy(c) && !isShorts(c)
+  );
+  const hero = equalQuotaBlend(
+    heroCandidates,
+    (c) => c.regionPillar || "GLOBAL",
+    (c) => c.valueScore || 0,
+    8
+  );
+
+  // Rolling EPG for top 140 balanced live channels
+  const epg = generateRollingEpg(liveBlended.slice(0, 140));
+
+  // Stats for meta.json
+  const catalogForStats = [...liveBlended, ...cinemaBlended, ...radioBlended, ...studyItems, ...kidsItems];
+  const byRegion: Record<RegionPillar, number> = { NEPAL: 0, INDIA: 0, WEST: 0, GLOBAL: 0 };
+  const byLanguage: Record<string, number> = {};
+  let minScore = 100;
+  let maxScore = 0;
+  let sumScore = 0;
+  const bucketSet = new Set<number>();
+  for (const item of catalogForStats) {
+    const p = item.regionPillar || "GLOBAL";
+    byRegion[p] = (byRegion[p] || 0) + 1;
+    byLanguage[item.language] = (byLanguage[item.language] || 0) + 1;
+    const vs = item.valueScore || 0;
+    if (vs < minScore) minScore = vs;
+    if (vs > maxScore) maxScore = vs;
+    sumScore += vs;
+    bucketSet.add(Math.round(vs));
+  }
+
+  const totalPodcastEpisodes = balancedPodcasts.reduce((acc, s) => acc + s.episodes.length, 0);
+
+  const meta: CatalogMeta = {
+    generatedAt,
+    counts: {
+      live: liveBlended.length,
+      cinema: cinemaBlended.length,
+      seriesShows: seriesBlended.length,
+      seriesEpisodes: seriesBlended.reduce((acc, s) => acc + s.episodeCount, 0),
+      podcastsShows: balancedPodcasts.length,
+      podcastEpisodes: totalPodcastEpisodes,
+      radio: radioBlended.length,
+      reviews: balancedReviews.length,
+      radar: radarBlended.length,
+      study: studyItems.length,
+      shorts: shortsItems.length,
+      kids: kidsItems.length,
+      freshDrops: freshDrops.length,
+    },
+    byRegion,
+    byLanguage,
+    scoreStats: {
+      min: Math.round(minScore * 10) / 10,
+      max: Math.round(maxScore * 10) / 10,
+      avg: catalogForStats.length > 0 ? Math.round((sumScore / catalogForStats.length) * 10) / 10 : 0,
+      uniqueBuckets: bucketSet.size,
+    },
+    sourceHealth,
+  };
+
+  // Automatic Homepage Composer — regenerated on every crawl!
+  const home: HomeShard = {
+    generatedAt,
+    hero,
+    freshDrops,
+    acclaimedMovies: cinemaBlended.slice(0, 24),
+    topSeries: seriesBlended.slice(0, 16).map((s) => ({ ...s, episodes: s.episodes.slice(0, 1) })),
+    liveBroadcasts: liveBlended.slice(0, 24),
+    topPodcasts: balancedPodcasts.slice(0, 16),
+    topRadio: radioBlended.slice(0, 20),
+    topReviews: balancedReviews.slice(0, 16),
+    radar: radarBlended.slice(0, 20),
+    studyPicks: studyItems.slice(0, 12),
+    kidsPicks: kidsItems.slice(0, 16),
+  };
+
+  const rankings = loadCuratedCinemaRankings();
+
+  const sizes: Record<string, number> = {
+    "meta.json": writeShard("meta.json", meta),
+    "home.json": writeShard("home.json", home),
+    "live.json": writeShard("live.json", { generatedAt, items: liveBlended, epg }),
+    "cinema.json": writeShard("cinema.json", {
+      generatedAt,
+      items: cinemaBlended,
+      rankings,
+      nepaliRecentTop: CURATED_NEPALI_RECENT_TOP,
+    }),
+    "series.json": writeShard("series.json", { generatedAt, shows: seriesBlended }),
+    "podcasts.json": writeShard("podcasts.json", { generatedAt, shows: balancedPodcasts }),
+    "radio.json": writeShard("radio.json", { generatedAt, items: radioBlended }),
+    "reviews.json": writeShard("reviews.json", { generatedAt, items: balancedReviews }),
+    "radar.json": writeShard("radar.json", { generatedAt, items: radarBlended }),
+    "study.json": writeShard("study.json", { generatedAt, items: studyItems }),
+    "shorts.json": writeShard("shorts.json", { generatedAt, items: shortsItems }),
+    "kids.json": writeShard("kids.json", { generatedAt, items: kidsItems }),
+  };
+
+  // Keep a slim legacy static-catalog.json pointing to the freshest balanced top items for Studio import fallback
+  const slimLegacy = {
+    generatedAt,
+    items: [...hero, ...liveBlended.slice(0, 120), ...cinemaBlended.slice(0, 120), ...studyItems.slice(0, 20)],
+    freeVaults: vaults.map(enrichItem),
+    rankings,
+    nepaliRecentTop: CURATED_NEPALI_RECENT_TOP,
+    radar: radarBlended,
+    epg: epg.slice(0, 120),
+  };
+  fs.writeFileSync(path.join(publicDir, "static-catalog.json"), JSON.stringify(slimLegacy));
+
+  console.log("SauraTV Shards Generated Successfully:");
+  console.log("  Counts:", JSON.stringify(meta.counts));
+  console.log("  Regions:", JSON.stringify(REGION_PILLARS.map((p) => `${p}:${meta.byRegion[p]}`)));
+  console.log("  Value Score Spread:", JSON.stringify(meta.scoreStats));
+  console.log(
+    "  Home Boot Payload:",
+    `${Math.round((sizes["meta.json"] + sizes["home.json"]) / 1024)} KB`
+  );
+  const okCount = sourceHealth.filter((s) => s.ok).length;
+  console.log(`  Live Sources Healthy: ${okCount}/${sourceHealth.length}`);
+  for (const s of sourceHealth.filter((x) => !x.ok)) {
+    console.log(`    [WARN] ${s.source}: ${s.note || "empty"}`);
+  }
+}
+
+main().catch((err) => {
+  console.error("Crawler export failed:", err);
+  process.exit(1);
+});

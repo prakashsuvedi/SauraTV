@@ -1,6 +1,8 @@
 name: Deploy SauraTV Web to GitHub Pages
 
 on:
+  schedule:
+    - cron: "15 2 * * *"
   push:
     branches: [main]
     paths:

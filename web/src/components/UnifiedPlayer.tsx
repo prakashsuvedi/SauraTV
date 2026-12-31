@@ -42,6 +42,7 @@ interface UnifiedPlayerProps {
   onSaveProgress: (item: CatalogItem, positionMs: number, durationMs: number) => void;
   onPlayItem: (item: CatalogItem) => void;
   onRateItem: (item: CatalogItem, rating: number) => void;
+  onReportDeadStream?: (item: CatalogItem) => void;
 }
 
 export function UnifiedPlayer({
@@ -57,6 +58,7 @@ export function UnifiedPlayer({
   onSaveProgress,
   onPlayItem,
   onRateItem,
+  onReportDeadStream,
 }: UnifiedPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -437,6 +439,15 @@ export function UnifiedPlayer({
                     }}
                   >
                     Switch Mirror
+                  </button>
+                )}
+                {onReportDeadStream && (
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    onClick={() => onReportDeadStream(item)}
+                  >
+                    <SkipForward size={14} /> Report Dead &amp; Next Working
                   </button>
                 )}
               </div>

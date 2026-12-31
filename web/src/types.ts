@@ -87,6 +87,127 @@ export interface CatalogItem {
   editorialSlot?: "NONE" | "HERO" | "RECENT_POSITIVE" | "RELEASE_RADAR" | "STUDY_FEATURED";
   healthStatus?: "PASS" | "UNCHECKED" | "QUARANTINED";
   releaseDateIso?: string;
+  publishedAtIso?: string;
+  regionPillar?: RegionPillar;
+  valueScore?: number;
+  downloadsCount?: number;
+  latencyMs?: number;
+  isFreshDrop?: boolean;
+}
+
+export type RegionPillar = "NEPAL" | "INDIA" | "WEST" | "GLOBAL";
+export type SortMode = "VALUE_DESC" | "NEWEST" | "RATING" | "POPULAR";
+export type RegionFilterMode = "BALANCED_QUOTA" | RegionPillar;
+
+export interface CriticReviewFeedItem {
+  id: string;
+  sourceName: string;
+  sourceKind: "CRITIC" | "REGIONAL_PRESS" | "REDDIT" | "ARCHIVE_USER";
+  title: string;
+  summary: string;
+  url: string;
+  publishedAtIso: string;
+  language: string;
+  regionPillar: RegionPillar;
+  sentiment: "POSITIVE" | "MIXED" | "DISCUSSION";
+  starRating?: number;
+  imageUrl?: string;
+  matchedStreamId?: string;
+  upvotes?: number;
+}
+
+export interface SeriesShowGroup {
+  seriesId: string;
+  title: string;
+  posterUrl: string;
+  backdropUrl?: string;
+  language: string;
+  regionPillar: RegionPillar;
+  category: string;
+  genresCsv: string;
+  ratingScore: number;
+  valueScore: number;
+  releaseYear: number;
+  episodeCount: number;
+  seasonCount: number;
+  description: string;
+  episodes: CatalogItem[];
+}
+
+export interface PodcastEpisode {
+  id: string;
+  title: string;
+  audioUrl: string;
+  publishedAtIso: string;
+  durationLabel: string;
+  description: string;
+  isNew: boolean;
+}
+
+export interface PodcastShow {
+  id: string;
+  title: string;
+  author: string;
+  category: string;
+  language: string;
+  regionPillar: RegionPillar;
+  countryCode: string;
+  artworkUrl: string;
+  feedUrl: string;
+  description: string;
+  valueScore: number;
+  latestEpisodeAtIso: string;
+  episodes: PodcastEpisode[];
+}
+
+export interface CatalogSourceStatus {
+  source: string;
+  ok: boolean;
+  count: number;
+  note?: string;
+}
+
+export interface CatalogMeta {
+  generatedAt: string;
+  counts: {
+    live: number;
+    cinema: number;
+    seriesShows: number;
+    seriesEpisodes: number;
+    podcastsShows: number;
+    podcastEpisodes: number;
+    radio: number;
+    reviews: number;
+    radar: number;
+    study: number;
+    shorts: number;
+    kids: number;
+    freshDrops: number;
+  };
+  byRegion: Record<RegionPillar, number>;
+  byLanguage: Record<string, number>;
+  scoreStats: {
+    min: number;
+    max: number;
+    avg: number;
+    uniqueBuckets: number;
+  };
+  sourceHealth: CatalogSourceStatus[];
+}
+
+export interface HomeShard {
+  generatedAt: string;
+  hero: CatalogItem[];
+  freshDrops: CatalogItem[];
+  acclaimedMovies: CatalogItem[];
+  topSeries: SeriesShowGroup[];
+  liveBroadcasts: CatalogItem[];
+  topPodcasts: PodcastShow[];
+  topRadio: CatalogItem[];
+  topReviews: CriticReviewFeedItem[];
+  radar: ReleaseRadarItem[];
+  studyPicks: CatalogItem[];
+  kidsPicks: CatalogItem[];
 }
 
 export interface ReleaseRadarItem {
@@ -98,6 +219,8 @@ export interface ReleaseRadarItem {
   countdownLabel: string;
   genresCsv: string;
   language: string;
+  regionPillar?: RegionPillar;
+  valueScore?: number;
   positiveConsensusPct: number;
   ratingLabel: string;
   synopsis: string;

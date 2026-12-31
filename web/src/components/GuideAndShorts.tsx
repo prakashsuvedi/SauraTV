@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Bell, ChevronDown, ChevronUp, Clock, Play, Search, Tv } from "lucide-react";
 import type { CatalogItem, EpgProgram, ReminderItem } from "../types";
 import { apiUrl, isBackendProxyLikelyAvailable } from "../services/apiClient";
@@ -24,7 +24,22 @@ export function LiveGuideView({
   const [filterCountry, setFilterCountry] = useState("ALL");
   const [localQuery, setLocalQuery] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(50);
-  const nowMs = Date.now();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const epgByChannelId = useMemo(() => {
+    const map = new Map<string, EpgProgram[]>();
+    for (const p of programs) {
+      const list = map.get(p.channelId);
+      if (list) list.push(p);
+      else map.set(p.channelId, [p]);
+    }
+    return map;
+  }, [programs]);
 
   const allLive = useMemo(
     () => channels.filter((c) => c.sourceType === "LIVE_TV"),
@@ -119,7 +134,7 @@ export function LiveGuideView({
 
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {displayedLive.map((ch) => {
-          const chProgs = programs.filter((p) => p.channelId === ch.id).slice(0, 3);
+          const chProgs = (epgByChannelId.get(ch.id) || []).slice(0, 3);
           return (
             <div key={ch.id} className="guide-row-card">
               <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>

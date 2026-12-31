@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react";
-import { Eye, MessageSquarePlus, Play, Star, ThumbsUp } from "lucide-react";
+import { ExternalLink, Eye, MessageSquarePlus, Newspaper, Play, Star, ThumbsUp } from "lucide-react";
 import type {
   CatalogItem,
+  CriticReviewFeedItem,
   MediaReviewAggregate,
   MediaReviewEntry,
   ReleaseRadarItem,
   UserRating,
   VerdictTag,
 } from "../types";
+import { formatRelativeTime, regionLabel } from "../services/shardClient";
 import { normalizeArtworkUrl } from "../services/streamUtils";
 import { SmartMediaImage } from "./SmartMediaImage";
 
@@ -15,6 +17,7 @@ interface ReviewsHubViewProps {
   recentPositiveMovies: CatalogItem[];
   allPlayableMovies: CatalogItem[];
   radarItems: ReleaseRadarItem[];
+  criticFeed?: CriticReviewFeedItem[];
   reviews: MediaReviewEntry[];
   aggregates: Record<string, MediaReviewAggregate>;
   userRatings: Record<string, UserRating>;
@@ -44,6 +47,7 @@ export function ReviewsHubView({
   recentPositiveMovies,
   allPlayableMovies,
   radarItems,
+  criticFeed = [],
   reviews,
   aggregates,
   userRatings,
@@ -52,8 +56,22 @@ export function ReviewsHubView({
   onVoteHelpful,
 }: ReviewsHubViewProps) {
   const [verdictFilter, setVerdictFilter] = useState<"ALL" | VerdictTag>("ALL");
+  const [pressSourceFilter, setPressSourceFilter] = useState<"ALL" | "CRITIC" | "REGIONAL_PRESS" | "NEPAL" | "INDIA">("ALL");
   const [revealedSpoilers, setRevealedSpoilers] = useState<Set<string>>(() => new Set());
   const [showComposer, setShowComposer] = useState(false);
+
+  const movieById = useMemo(() => {
+    const map = new Map<string, CatalogItem>();
+    for (const m of allPlayableMovies) map.set(m.id, m);
+    return map;
+  }, [allPlayableMovies]);
+
+  const filteredCriticFeed = useMemo(() => {
+    if (pressSourceFilter === "ALL") return criticFeed;
+    if (pressSourceFilter === "NEPAL") return criticFeed.filter((r) => r.regionPillar === "NEPAL");
+    if (pressSourceFilter === "INDIA") return criticFeed.filter((r) => r.regionPillar === "INDIA");
+    return criticFeed.filter((r) => r.sourceKind === pressSourceFilter);
+  }, [criticFeed, pressSourceFilter]);
 
   const reviewTargets = useMemo(() => {
     const out: Array<{ id: string; title: string; poster?: string }> = [];
@@ -268,19 +286,119 @@ export function ReviewsHubView({
         </section>
       )}
 
+      {/* Real Daily-Crawled Critic & Entertainment Press Feed */}
+      <section style={{ marginBottom: 30 }}>
+        <div className="section-header" style={{ marginTop: 4 }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: 20, display: "flex", alignItems: "center", gap: 8 }}>
+              <Newspaper size={18} color="#05CBFD" /> Live Critic & Cinema Press Feed ({filteredCriticFeed.length})
+            </h2>
+            <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 3 }}>
+              Automatically crawled daily from Roger Ebert, The Guardian, Variety, Collider, Bollywood Hungama, NDTV, Hindustan Times, OnlineKhabar & Kathmandu Post.
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {(
+              [
+                ["ALL", "All"],
+                ["CRITIC", "Global Critics"],
+                ["REGIONAL_PRESS", "Regional Press"],
+                ["NEPAL", "Nepal"],
+                ["INDIA", "India"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`pill-btn compact ${pressSourceFilter === id ? "primary" : ""}`}
+                onClick={() => setPressSourceFilter(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filteredCriticFeed.length === 0 ? (
+          <div className="glass-panel" style={{ padding: 22, color: "var(--text-muted)", fontSize: 13 }}>
+            No live critic articles matched this filter from today&apos;s crawl. Switch to All to browse every verified publication.
+          </div>
+        ) : (
+          <div className="media-grid wide-grid">
+            {filteredCriticFeed.slice(0, 24).map((rev) => {
+              const matched = rev.matchedStreamId ? movieById.get(rev.matchedStreamId) : undefined;
+              return (
+                <article
+                  key={rev.id}
+                  className="media-card"
+                  style={{ cursor: "default" }}
+                >
+                  {rev.imageUrl && (
+                    <div className="thumb-wrap ratio-wide">
+                      <SmartMediaImage
+                        src={rev.imageUrl}
+                        alt={rev.title}
+                        category={rev.sourceName}
+                        aspectClass="WIDESCREEN_16_9"
+                      />
+                      <div className="thumb-vignette" />
+                      <span className={`card-micro-badge ${rev.sentiment === "POSITIVE" ? "verified" : ""}`}>
+                        {rev.sourceName}
+                      </span>
+                    </div>
+                  )}
+                  <div className="card-body" style={{ gap: 7 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-muted)" }}>
+                      <strong style={{ color: "var(--accent-soft)" }}>{rev.sourceName}</strong>
+                      <span className="tabular-nums">{formatRelativeTime(rev.publishedAtIso)}</span>
+                    </div>
+                    <div className="card-title">{rev.title}</div>
+                    <p style={{ margin: 0, fontSize: 12.5, color: "var(--text-muted)", lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                      {rev.summary}
+                    </p>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginTop: "auto", paddingTop: 6 }}>
+                      <span className={`badge ${rev.sentiment === "POSITIVE" ? "verified" : "quality"}`} style={{ fontSize: 10 }}>
+                        {rev.starRating ? `★ ${rev.starRating}/5` : rev.sentiment} • {regionLabel(rev.regionPillar)}
+                      </span>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        {matched && (
+                          <button type="button" className="pill-btn compact primary" onClick={() => onPlayItem(matched)}>
+                            <Play size={11} /> Watch
+                          </button>
+                        )}
+                        <a
+                          href={rev.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="pill-btn compact"
+                          style={{ textDecoration: "none" }}
+                        >
+                          Read <ExternalLink size={11} />
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <h2 style={{ fontSize: 19, margin: "0 0 12px" }}>Community Member Verdicts ({reviews.length})</h2>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
         <button
           type="button"
-          className={`pill-btn ${verdictFilter === "ALL" ? "primary" : ""}`}
+          className={`pill-btn compact ${verdictFilter === "ALL" ? "primary" : ""}`}
           onClick={() => setVerdictFilter("ALL")}
         >
-          All Reviews ({reviews.length})
+          All ({reviews.length})
         </button>
         {(Object.keys(VERDICT_LABELS) as VerdictTag[]).map((tag) => (
           <button
             key={tag}
             type="button"
-            className={`pill-btn ${verdictFilter === tag ? "primary" : ""}`}
+            className={`pill-btn compact ${verdictFilter === tag ? "primary" : ""}`}
             onClick={() => setVerdictFilter(tag)}
           >
             {VERDICT_LABELS[tag]}
@@ -294,11 +412,19 @@ export function ReviewsHubView({
         </div>
       )}
 
+      {filteredReviews.length === 0 ? (
+        <div className="glass-panel" style={{ padding: 24, color: "var(--text-muted)", fontSize: 13.5, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <span>No viewer verdicts posted here yet — be the first real reviewer to share a spoiler-safe take!</span>
+          <button type="button" className="pill-btn primary compact" onClick={() => setShowComposer(true)}>
+            <MessageSquarePlus size={13} /> Write First Verdict
+          </button>
+        </div>
+      ) : (
       <div className="media-grid wide-grid">
         {filteredReviews.map((rev) => {
           const spoilerKey = `${rev.streamId}_${rev.userId}`;
           const revealed = revealedSpoilers.has(spoilerKey);
-          const playable = allPlayableMovies.find((m) => m.id === rev.streamId);
+          const playable = movieById.get(rev.streamId);
           return (
             <div key={`${rev.id}_${rev.streamId}_${rev.userId}`} className="media-card" style={{ padding: 16, cursor: "default", gap: 10 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
@@ -355,6 +481,7 @@ export function ReviewsHubView({
           );
         })}
       </div>
+      )}
     </div>
   );
 }

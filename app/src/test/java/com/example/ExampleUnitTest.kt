@@ -1899,4 +1899,54 @@ class ExampleUnitTest {
         assertTrue("Expected starter Movie Reviews", reviews.size >= 2)
         assertTrue(reviews.all { it.starRating in 0.5..5.0 })
     }
+
+    @Test
+    fun catalogRankingEngineDeduplicatesBalancesAndDifferentiatesScores() {
+        val engine = com.example.data.model.CatalogRankingEngine
+        assertEquals("Nepali", engine.normalizeLanguage("Global", "np", "Capital TV HD"))
+        assertEquals("Hindi", engine.normalizeLanguage("Global", "in", "Aaj Tak HD"))
+        assertEquals("English", engine.normalizeLanguage("Multi", "us", "PBS News"))
+
+        val npDup1 = ChannelEntity(
+            id = "np_1", name = "Capital TV HD", countryCode = "np", countryName = "Nepal",
+            flagEmoji = "🇳🇵", category = "News", streamUrl = "https://cdn.np/cap1.m3u8",
+            lyngsatPageUrl = "", logoUrl = "", language = "Nepali", verificationStatus = VerificationStatus.UNVERIFIED.name
+        )
+        val npDup2 = npDup1.copy(
+            id = "np_2", name = "Capital TV HD HD", logoUrl = "https://cdn.np/logo.png",
+            streamUrl = "https://cdn.np/cap2.m3u8", verificationStatus = VerificationStatus.VERIFIED.name,
+            qualityLabel = "1080p", isFeatured = true
+        )
+        val inCh = npDup2.copy(
+            id = "in_1", name = "Aaj Tak HD", countryCode = "in", countryName = "India",
+            language = "Hindi", streamUrl = "https://cdn.in/aaj.m3u8"
+        )
+        val usCh = npDup2.copy(
+            id = "us_1", name = "BBC News", countryCode = "gb", countryName = "UK",
+            language = "English", streamUrl = "https://cdn.uk/bbc.m3u8"
+        )
+        val glCh = npDup2.copy(
+            id = "gl_1", name = "NHK World", countryCode = "jp", countryName = "Japan",
+            language = "Japanese", streamUrl = "https://cdn.jp/nhk.m3u8"
+        )
+
+        val deduped = engine.dedupeLiveChannels(listOf(npDup1, npDup2, inCh, usCh, glCh))
+        assertEquals(4, deduped.size)
+        assertTrue(deduped.any { it.id == "np_2" && it.name == "Capital TV HD" })
+
+        val blended = engine.equalQuotaBlend(deduped)
+        assertEquals(
+            listOf(
+                com.example.data.model.RegionPillar.NEPAL,
+                com.example.data.model.RegionPillar.INDIA,
+                com.example.data.model.RegionPillar.WEST,
+                com.example.data.model.RegionPillar.GLOBAL
+            ),
+            blended.map { engine.resolveRegionPillar(it) }
+        )
+
+        val sLow = engine.computeValueScore(npDup1)
+        val sHigh = engine.computeValueScore(npDup2)
+        assertTrue("Expected higher value score for verified HD featured channel ($sHigh vs $sLow)", sHigh > sLow + 10.0)
+    }
 }

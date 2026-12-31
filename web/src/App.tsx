@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import {
   Baby,
@@ -15,16 +15,21 @@ import {
   LogIn,
   LogOut,
   MessageSquare,
+  Mic,
   Moon,
+  Newspaper,
   PanelLeftClose,
   PanelLeftOpen,
   Play,
   Plus,
   Radio,
+  RotateCcw,
+  RotateCw,
   Search,
   Settings as SettingsIcon,
+  Share2,
+  SkipForward,
   Sliders,
-  Sparkles,
   Star,
   ThumbsUp,
   Tv,
@@ -32,12 +37,10 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { AudioAndStoriesHub } from "./components/AudioAndStoriesHub";
-import { LiveGuideView, ShortsFeedView } from "./components/GuideAndShorts";
-import { ExploreAndAiView, KidsCornerView, StudioView } from "./components/KidsAndStudio";
-import { ReviewsHubView } from "./components/ReviewsHubView";
+import { GlobalCommandModal } from "./components/GlobalCommandModal";
+import { SeriesDrawerModal } from "./components/SeriesDrawerModal";
+import { GridSkeleton, HeroSkeleton, PageSkeleton } from "./components/Skeletons";
 import { SmartMediaImage } from "./components/SmartMediaImage";
-import { StudyGroupsView } from "./components/StudyGroupsView";
 import { UnifiedPlayer } from "./components/UnifiedPlayer";
 import {
   buildCategoryLabel,
@@ -84,18 +87,42 @@ import {
   isStaticPagesHost,
   setBackendProxyAvailable,
 } from "./services/apiClient";
+import {
+  fetchLiveRadioBrowser,
+  formatRelativeTime,
+  getDaypartGreeting,
+  loadBootShards,
+  loadShard,
+  regionLabel,
+  sortCatalogItems,
+  type CinemaShard,
+  type ItemsShard,
+  type LiveShard,
+  type PodcastsShard,
+  type RadarShard,
+  type ReviewsShard,
+  type SeriesShard,
+} from "./services/shardClient";
 import type {
   CatalogItem,
+  CatalogMeta,
+  CriticReviewFeedItem,
   CuratedMovieRanking,
   DailyHabitStats,
   EpgProgram,
+  HomeShard,
   MediaAspectClass,
   MediaReviewAggregate,
   MediaReviewEntry,
   NavTab,
+  PodcastEpisode,
+  PodcastShow,
+  RegionFilterMode,
   ReleaseRadarItem,
   ReminderItem,
   SauraThemePalette,
+  SeriesShowGroup,
+  SortMode,
   StudyGroupMember,
   StudyGroupNote,
   StudyGroupRoom,
@@ -104,6 +131,31 @@ import type {
   WatchHistoryEntry,
   WatchlistCollection,
 } from "./types";
+
+const AudioAndStoriesHub = lazy(() =>
+  import("./components/AudioAndStoriesHub").then((m) => ({ default: m.AudioAndStoriesHub }))
+);
+const LiveGuideView = lazy(() =>
+  import("./components/GuideAndShorts").then((m) => ({ default: m.LiveGuideView }))
+);
+const ShortsFeedView = lazy(() =>
+  import("./components/GuideAndShorts").then((m) => ({ default: m.ShortsFeedView }))
+);
+const ExploreAndAiView = lazy(() =>
+  import("./components/KidsAndStudio").then((m) => ({ default: m.ExploreAndAiView }))
+);
+const KidsCornerView = lazy(() =>
+  import("./components/KidsAndStudio").then((m) => ({ default: m.KidsCornerView }))
+);
+const StudioView = lazy(() =>
+  import("./components/KidsAndStudio").then((m) => ({ default: m.StudioView }))
+);
+const ReviewsHubView = lazy(() =>
+  import("./components/ReviewsHubView").then((m) => ({ default: m.ReviewsHubView }))
+);
+const StudyGroupsView = lazy(() =>
+  import("./components/StudyGroupsView").then((m) => ({ default: m.StudyGroupsView }))
+);
 
 const STORAGE_KEYS = {
   favorites: "sauratv_guest_favorites",
@@ -115,6 +167,10 @@ const STORAGE_KEYS = {
   reminders: "sauratv_reminders",
   habit: "sauratv_daily_habit",
   sidebarCollapsed: "sauratv_sidebar_collapsed",
+  follows: "sauratv_followed_ids",
+  lastVisit: "sauratv_last_visit_ms",
+  quickVotes: "sauratv_quick_votes",
+  studyRooms: "sauratv_guest_study_rooms",
 };
 
 const DEFAULT_PREFS: UserPreferences = {
@@ -143,75 +199,7 @@ function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-const STARTER_STUDY_ROOMS: StudyGroupRoom[] = [
-  {
-    id: "room_mit_algorithms",
-    hostUid: "host_sauratv",
-    hostName: "SauraTV Academy",
-    title: "MIT 6.006 Algorithms Focus Room",
-    subjectArea: "MIT CS",
-    description: "25m deep-work lecture sprint paired with Asymptotic Complexity & Trees.",
-    visibility: "PUBLIC",
-    activeStreamId: "study_mit_6006_algo",
-    activeStreamTitle: "MIT 6.006 • Introduction to Algorithms",
-    playlistStreamIds: ["study_mit_6006_algo"],
-    focusPhase: "FOCUS",
-    focusDurationMin: 25,
-    breakDurationMin: 5,
-    phaseStartedAtMs: Date.now(),
-    phaseEndsAtMs: Date.now() + 25 * 60_000,
-    memberCount: 14,
-  },
-  {
-    id: "room_nptel_ml",
-    hostUid: "host_sauratv",
-    hostName: "IIT Study Circle",
-    title: "IIT NPTEL Machine Learning Lab",
-    subjectArea: "NPTEL Engineering",
-    description: "Collaborative engineering notes on gradient descent and neural nets.",
-    visibility: "PUBLIC",
-    activeStreamId: "study_nptel_ml_iit",
-    activeStreamTitle: "IIT NPTEL • Practical Machine Learning",
-    playlistStreamIds: ["study_nptel_ml_iit"],
-    focusPhase: "FOCUS",
-    focusDurationMin: 25,
-    breakDurationMin: 5,
-    phaseStartedAtMs: Date.now(),
-    phaseEndsAtMs: Date.now() + 22 * 60_000,
-    memberCount: 9,
-  },
-];
-
-const STARTER_REVIEWS: MediaReviewEntry[] = [
-  {
-    id: "starter_rev_1",
-    userId: "critic_sauratv_1",
-    authorName: "Aarav K.",
-    streamId: "yt_12th_fail_review",
-    streamTitle: "12th Fail • Critics Consensus",
-    starRating: 5,
-    headline: "Inspiring pacing that earns every frame",
-    reviewText: "Grounded performances and crisp editing make this an unforgettable watch.",
-    containsSpoilers: false,
-    verdictTag: "MUST_WATCH",
-    watchedDateIso: "2026-04-02",
-    helpfulCount: 42,
-  },
-  {
-    id: "starter_rev_2",
-    userId: "critic_sauratv_2",
-    authorName: "Meera S.",
-    streamId: "study_mit_6006_algo",
-    streamTitle: "MIT 6.006 • Introduction to Algorithms",
-    starRating: 5,
-    headline: "Best free CS lecture series on Earth",
-    reviewText: "Peak finding visual intuition clicks in 15 minutes inside Study Lounge.",
-    containsSpoilers: false,
-    verdictTag: "HIDDEN_GEM",
-    watchedDateIso: "2026-04-04",
-    helpfulCount: 29,
-  },
-];
+// Real community reviews & study rooms load from Firestore; no mock starter arrays.
 
 function aspectToCss(aspect: MediaAspectClass): string {
   switch (aspect) {
@@ -235,20 +223,31 @@ export function App() {
   const [selectedLangFilter, setSelectedLangFilter] = useState<string>("ALL");
   const [cinemaSubTab, setCinemaSubTab] = useState<CinemaSubTab>("ALL");
   const [cinemaEraFilter, setCinemaEraFilter] = useState<"ALL" | "2020s" | "2010s" | "CLASSIC">("ALL");
-  const [liveRegionFilter, setLiveRegionFilter] = useState<string>("ALL");
+  const [regionMode, setRegionMode] = useState<RegionFilterMode>("BALANCED_QUOTA");
+  const [sortMode, setSortMode] = useState<SortMode>("VALUE_DESC");
   const [liveCategoryFilter, setLiveCategoryFilter] = useState<string>("ALL");
   const [liveVisibleLimit, setLiveVisibleLimit] = useState<number>(96);
   const [audioInitialSubTab, setAudioInitialSubTab] = useState<"RADIO" | "PODCASTS" | "STORIES">("RADIO");
   const [radarKindFilter, setRadarKindFilter] = useState<"ALL" | "MOVIE" | "SERIES">("ALL");
 
+  const [catalogMeta, setCatalogMeta] = useState<CatalogMeta | null>(null);
+  const [homeShard, setHomeShard] = useState<HomeShard | null>(null);
   const [baseCatalog, setBaseCatalog] = useState<CatalogItem[]>([]);
   const [freeVaultItems, setFreeVaultItems] = useState<CatalogItem[]>([]);
   const [radarItems, setRadarItems] = useState<ReleaseRadarItem[]>([]);
   const [curatedRankings, setCuratedRankings] = useState<CuratedMovieRanking[]>([]);
   const [radioApiStations, setRadioApiStations] = useState<CatalogItem[]>([]);
   const [podcastApiItems, setPodcastApiItems] = useState<CatalogItem[]>([]);
+  const [seriesShows, setSeriesShows] = useState<SeriesShowGroup[]>([]);
+  const [podcastShows, setPodcastShows] = useState<PodcastShow[]>([]);
+  const [criticFeed, setCriticFeed] = useState<CriticReviewFeedItem[]>([]);
   const [epgPrograms, setEpgPrograms] = useState<EpgProgram[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
+  const [liveRadioRefreshing, setLiveRadioRefreshing] = useState(false);
+
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [selectedSeriesShow, setSelectedSeriesShow] = useState<SeriesShowGroup | null>(null);
+  const [selectedPodcastShow, setSelectedPodcastShow] = useState<PodcastShow | null>(null);
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -299,18 +298,31 @@ export function App() {
   });
 
   const [cloudReviews, setCloudReviews] = useState<MediaReviewEntry[]>([]);
-  const [localReviews, setLocalReviews] = useState<MediaReviewEntry[]>(STARTER_REVIEWS);
+  const [localReviews, setLocalReviews] = useState<MediaReviewEntry[]>([]);
   const [reviewAggregates, setReviewAggregates] = useState<Record<string, MediaReviewAggregate>>({});
   const [cloudStudyRooms, setCloudStudyRooms] = useState<StudyGroupRoom[]>([]);
-  const [localStudyRooms, setLocalStudyRooms] = useState<StudyGroupRoom[]>(STARTER_STUDY_ROOMS);
-  const [selectedStudyGroupId, setSelectedStudyGroupId] = useState<string>("room_mit_algorithms");
+  const [localStudyRooms, setLocalStudyRooms] = useState<StudyGroupRoom[]>(() =>
+    readStorage<StudyGroupRoom[]>(STORAGE_KEYS.studyRooms, [])
+  );
+  const [selectedStudyGroupId, setSelectedStudyGroupId] = useState<string>("");
   const [studyMembers, setStudyMembers] = useState<StudyGroupMember[]>([]);
   const [cloudStudyNotes, setCloudStudyNotes] = useState<StudyGroupNote[]>([]);
   const [localStudyNotes, setLocalStudyNotes] = useState<StudyGroupNote[]>([]);
   const [quarantinedIds, setQuarantinedIds] = useState<Set<string>>(() => new Set());
+  const [followedIds, setFollowedIds] = useState<Set<string>>(
+    () => new Set(readStorage<string[]>(STORAGE_KEYS.follows, []))
+  );
+  const [lastVisitMs] = useState<number>(() =>
+    readStorage<number>(STORAGE_KEYS.lastVisit, Date.now() - 24 * 60 * 60 * 1000)
+  );
+  const [quickVotes, setQuickVotes] = useState<Record<string, "UP" | "DOWN">>(() =>
+    readStorage<Record<string, "UP" | "DOWN">>(STORAGE_KEYS.quickVotes, {})
+  );
 
   const [activePlayerItem, setActivePlayerItem] = useState<CatalogItem | null>(null);
   const [activeAudioItem, setActiveAudioItem] = useState<CatalogItem | null>(null);
+  const [audioQueue, setAudioQueue] = useState<CatalogItem[]>([]);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [heroIndex, setHeroIndex] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [kidsModeLocked, setKidsModeLocked] = useState(false);
@@ -318,6 +330,8 @@ export function App() {
 
   const miniAudioRef = useRef<HTMLAudioElement | null>(null);
   const mergedForUidRef = useRef<string | null>(null);
+  const deepLinkAppliedRef = useRef(false);
+  const loadedShardsRef = useRef<Set<string>>(new Set());
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -343,88 +357,247 @@ export function App() {
   // Reset Live TV pagination when filters change
   useEffect(() => {
     setLiveVisibleLimit(96);
-  }, [liveRegionFilter, liveCategoryFilter, selectedLangFilter, searchQuery]);
+  }, [regionMode, liveCategoryFilter, selectedLangFilter, searchQuery, sortMode]);
 
-  // Initial server catalog, Free World Vaults, Release Radar & EPG load
-  // Automatically falls back to ./static-catalog.json on GitHub Pages static hosting.
+  // Persist follows, quick votes, guest study rooms & last visit timestamp
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.follows, JSON.stringify(Array.from(followedIds)));
+  }, [followedIds]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.quickVotes, JSON.stringify(quickVotes));
+  }, [quickVotes]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.studyRooms, JSON.stringify(localStudyRooms));
+  }, [localStudyRooms]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.lastVisit, JSON.stringify(Date.now()));
+  }, []);
+
+  // Global keyboard shortcut: Ctrl+K / Cmd+K or "/" opens Command Search
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((o) => !o);
+      } else if (e.key === "/" && !isTyping) {
+        e.preventDefault();
+        setCommandOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Sync audio playback rate to <audio> element
+  useEffect(() => {
+    if (miniAudioRef.current) {
+      miniAudioRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate, activeAudioItem]);
+
+  const mergeItemsIntoBase = useCallback((incoming: CatalogItem[]) => {
+    if (incoming.length === 0) return;
+    setBaseCatalog((prev) => {
+      const m = new Map<string, CatalogItem>();
+      for (const it of prev) m.set(it.id, it);
+      for (const it of incoming) m.set(it.id, it);
+      return Array.from(m.values());
+    });
+  }, []);
+
+  const ensureShardLoaded = useCallback(
+    async (name: string) => {
+      if (loadedShardsRef.current.has(name)) return;
+      loadedShardsRef.current.add(name);
+      switch (name) {
+        case "live": {
+          const s = await loadShard<LiveShard>("live");
+          if (s) {
+            mergeItemsIntoBase(s.items || []);
+            setEpgPrograms((prev) => (prev.length > 0 ? prev : s.epg || []));
+          }
+          break;
+        }
+        case "cinema": {
+          const s = await loadShard<CinemaShard>("cinema");
+          if (s) {
+            mergeItemsIntoBase(s.items || []);
+            setCuratedRankings((prev) => (prev.length > 0 ? prev : s.rankings || []));
+          }
+          break;
+        }
+        case "series": {
+          const s = await loadShard<SeriesShard>("series");
+          if (s?.shows) {
+            setSeriesShows(s.shows);
+            mergeItemsIntoBase(s.shows.flatMap((sh) => sh.episodes || []));
+          }
+          break;
+        }
+        case "podcasts": {
+          const s = await loadShard<PodcastsShard>("podcasts");
+          if (s?.shows) {
+            setPodcastShows(s.shows);
+          }
+          break;
+        }
+        case "radio": {
+          const s = await loadShard<ItemsShard>("radio");
+          if (s?.items) setRadioApiStations(s.items);
+          break;
+        }
+        case "reviews": {
+          const s = await loadShard<ReviewsShard>("reviews");
+          if (s?.items) setCriticFeed(s.items);
+          break;
+        }
+        case "radar": {
+          const s = await loadShard<RadarShard>("radar");
+          if (s?.items) setRadarItems(s.items);
+          break;
+        }
+        case "study":
+        case "shorts":
+        case "kids": {
+          const s = await loadShard<ItemsShard>(name);
+          if (s?.items) mergeItemsIntoBase(s.items);
+          break;
+        }
+        default:
+          break;
+      }
+    },
+    [mergeItemsIntoBase]
+  );
+
+  // Fast sharded boot loader (~250 KB initial Home payload), then lazy prefetch remaining shards.
   useEffect(() => {
     let active = true;
-    async function loadStaticFallback() {
-      const snapRes = await fetch("./static-catalog.json").catch(() => null);
-      if (!active || !snapRes || !isJsonResponse(snapRes)) return;
-      const snap = (await snapRes.json()) as {
-        items?: CatalogItem[];
-        freeVaults?: CatalogItem[];
-        rankings?: CuratedMovieRanking[];
-        radar?: ReleaseRadarItem[];
-        epg?: EpgProgram[];
-      };
-      if (!active) return;
-      setBackendProxyAvailable(false);
-      setBaseCatalog(snap.items || []);
-      setCuratedRankings(snap.rankings || []);
-      setEpgPrograms(snap.epg || []);
-      setFreeVaultItems(snap.freeVaults || []);
-      setRadarItems(snap.radar || []);
-      setRadioApiStations((snap.items || []).filter((i) => i.sourceType === "RADIO_FM"));
-      setPodcastApiItems((snap.items || []).filter((i) => i.sourceType === "PODCAST"));
-    }
 
     async function load() {
       try {
-        if (isStaticPagesHost()) {
-          await loadStaticFallback();
-          return;
-        }
-        const [catRes, epgRes, radRes, podRes, radarRes, vaultRes] = await Promise.all([
-          fetch(apiUrl("/api/catalog")).catch(() => null),
-          fetch(apiUrl("/api/epg")).catch(() => null),
-          fetch(apiUrl("/api/radio")).catch(() => null),
-          fetch(apiUrl("/api/podcasts")).catch(() => null),
-          fetch(apiUrl("/api/releases/radar")).catch(() => null),
-          fetch(apiUrl("/api/free-vaults")).catch(() => null),
-        ]);
+        // 1) Always load lightweight meta + home shards immediately for fast First Paint.
+        const { meta, home } = await loadBootShards();
         if (!active) return;
-        if (!catRes || !isJsonResponse(catRes)) {
-          await loadStaticFallback();
-          return;
+        if (meta) setCatalogMeta(meta);
+        if (home) {
+          setHomeShard(home);
+          const bootItems: CatalogItem[] = [
+            ...(home.hero || []),
+            ...(home.freshDrops || []),
+            ...(home.liveBroadcasts || []),
+            ...(home.acclaimedMovies || []),
+            ...(home.studyPicks || []),
+            ...(home.kidsPicks || []),
+          ];
+          mergeItemsIntoBase(bootItems);
+          if (home.topSeries?.length) setSeriesShows(home.topSeries);
+          if (home.topPodcasts?.length) setPodcastShows(home.topPodcasts);
+          if (home.topRadio?.length) setRadioApiStations(home.topRadio);
+          if (home.topReviews?.length) setCriticFeed(home.topReviews);
+          if (home.radar?.length) setRadarItems(home.radar);
+          setCatalogLoading(false);
         }
-        setBackendProxyAvailable(true);
-        const data = (await catRes.json()) as {
-          items: CatalogItem[];
-          rankings: CuratedMovieRanking[];
-        };
-        setBaseCatalog(data.items || []);
-        setCuratedRankings(data.rankings || []);
-        if (epgRes && isJsonResponse(epgRes)) {
-          const epg = (await epgRes.json()) as { programs: EpgProgram[] };
-          setEpgPrograms(epg.programs || []);
+
+        // 2) If backend proxy is running (non-GitHub-Pages), enrich from live API.
+        if (!isStaticPagesHost()) {
+          const catRes = await fetch(apiUrl("/api/catalog")).catch(() => null);
+          if (active && catRes && isJsonResponse(catRes)) {
+            setBackendProxyAvailable(true);
+            const data = (await catRes.json()) as {
+              items: CatalogItem[];
+              rankings: CuratedMovieRanking[];
+            };
+            mergeItemsIntoBase(data.items || []);
+            if (data.rankings?.length) setCuratedRankings(data.rankings);
+            const [epgRes, radarRes] = await Promise.all([
+              fetch(apiUrl("/api/epg")).catch(() => null),
+              fetch(apiUrl("/api/releases/radar")).catch(() => null),
+            ]);
+            if (active && epgRes && isJsonResponse(epgRes)) {
+              const epg = (await epgRes.json()) as { programs: EpgProgram[] };
+              if (epg.programs?.length) setEpgPrograms(epg.programs);
+            }
+            if (active && radarRes && isJsonResponse(radarRes)) {
+              const rr = (await radarRes.json()) as { items: ReleaseRadarItem[] };
+              if (rr.items?.length) setRadarItems(rr.items);
+            }
+          } else {
+            setBackendProxyAvailable(false);
+          }
+        } else {
+          setBackendProxyAvailable(false);
         }
-        if (radRes && isJsonResponse(radRes)) {
-          const rad = (await radRes.json()) as { stations: CatalogItem[] };
-          setRadioApiStations(rad.stations || []);
-        }
-        if (podRes && isJsonResponse(podRes)) {
-          const pod = (await podRes.json()) as { podcasts: CatalogItem[] };
-          setPodcastApiItems(pod.podcasts || []);
-        }
-        if (radarRes && isJsonResponse(radarRes)) {
-          const rr = (await radarRes.json()) as { items: ReleaseRadarItem[] };
-          setRadarItems(rr.items || []);
-        }
-        if (vaultRes && isJsonResponse(vaultRes)) {
-          const vv = (await vaultRes.json()) as { items: CatalogItem[] };
-          setFreeVaultItems(vv.items || []);
+
+        // 3) Legacy fallback if shards are absent on disk.
+        if (!home && active) {
+          const snapRes = await fetch("./static-catalog.json").catch(() => null);
+          if (active && snapRes && isJsonResponse(snapRes)) {
+            const snap = (await snapRes.json()) as {
+              items?: CatalogItem[];
+              freeVaults?: CatalogItem[];
+              rankings?: CuratedMovieRanking[];
+              radar?: ReleaseRadarItem[];
+              epg?: EpgProgram[];
+            };
+            setBaseCatalog(snap.items || []);
+            setCuratedRankings(snap.rankings || []);
+            setEpgPrograms(snap.epg || []);
+            setFreeVaultItems(snap.freeVaults || []);
+            setRadarItems(snap.radar || []);
+            setRadioApiStations((snap.items || []).filter((i) => i.sourceType === "RADIO_FM"));
+            setPodcastApiItems((snap.items || []).filter((i) => i.sourceType === "PODCAST"));
+          }
         }
       } finally {
         if (active) setCatalogLoading(false);
+      }
+      // 4) Quietly warm secondary shards after Home paints so Ctrl+K search & tabs feel instant.
+      if (active) {
+        window.setTimeout(() => {
+          ["live", "cinema", "series", "podcasts", "radio", "reviews", "radar", "study", "shorts", "kids"].forEach(
+            (shard) => void ensureShardLoaded(shard)
+          );
+        }, 450);
       }
     }
     void load();
     return () => {
       active = false;
     };
-  }, []);
+  }, [ensureShardLoaded, mergeItemsIntoBase]);
+
+  // Lazy-ensure shard when user switches to a specific tab quickly
+  useEffect(() => {
+    if (activeTab === "LIVE_TV" || activeTab === "GUIDE") void ensureShardLoaded("live");
+    if (activeTab === "CINEMA") {
+      void ensureShardLoaded("cinema");
+      void ensureShardLoaded("series");
+    }
+    if (activeTab === "REVIEWS") void ensureShardLoaded("reviews");
+    if (activeTab === "AUDIO_STORIES") {
+      void ensureShardLoaded("radio");
+      void ensureShardLoaded("podcasts");
+    }
+    if (activeTab === "STUDY") void ensureShardLoaded("study");
+    if (activeTab === "SHORTS") void ensureShardLoaded("shorts");
+    if (activeTab === "KIDS") void ensureShardLoaded("kids");
+    if (activeTab === "EXPLORE") {
+      void ensureShardLoaded("live");
+      void ensureShardLoaded("cinema");
+      void ensureShardLoaded("series");
+    }
+  }, [activeTab, ensureShardLoaded]);
 
   // Published global cloud streams, community reviews & study rooms listeners
   useEffect(() => {
@@ -474,6 +647,33 @@ export function App() {
     for (const item of allCatalog) m.set(item.id, item);
     return m;
   }, [allCatalog]);
+
+  // Apply ?play=<id> deep-link once catalog loads
+  useEffect(() => {
+    if (deepLinkAppliedRef.current || allCatalog.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const playId = params.get("play");
+    if (!playId) return;
+    const target = catalogById.get(playId);
+    if (target) {
+      deepLinkAppliedRef.current = true;
+      setActivePlayerItem(target);
+      return;
+    }
+    const showMatch = seriesShows.find((s) => s.seriesId === playId);
+    if (showMatch) {
+      deepLinkAppliedRef.current = true;
+      setSelectedSeriesShow(showMatch);
+      return;
+    }
+    const podMatch = podcastShows.find((p) => p.id === playId);
+    if (podMatch) {
+      deepLinkAppliedRef.current = true;
+      setAudioInitialSubTab("PODCASTS");
+      setSelectedPodcastShow(podMatch);
+      setActiveTab("AUDIO_STORIES");
+    }
+  }, [allCatalog.length, catalogById, seriesShows, podcastShows]);
 
   // Firestore user listeners + automatic Guest merge on Sign-In
   useEffect(() => {
@@ -613,28 +813,22 @@ export function App() {
   );
 
   const filteredLiveChannels = useMemo(() => {
-    const combined = [...liveTvItems, ...sportsItems];
-    return combined.filter((ch) => {
-      if (liveRegionFilter !== "ALL") {
-        const code = (ch.countryCode || "").toUpperCase();
-        if (liveRegionFilter === "GL") {
-          if (["NP", "IN", "US", "GB"].includes(code)) return false;
-        } else if (code !== liveRegionFilter) {
-          return false;
-        }
-      }
+    const combined = [...liveTvItems, ...sportsItems].filter((ch) => {
       if (liveCategoryFilter !== "ALL") {
         const cat = `${ch.category} ${ch.genresCsv}`.toLowerCase();
         if (!cat.includes(liveCategoryFilter.toLowerCase())) return false;
       }
       return true;
     });
-  }, [liveTvItems, sportsItems, liveRegionFilter, liveCategoryFilter]);
+    return sortCatalogItems(combined, sortMode, regionMode);
+  }, [liveTvItems, sportsItems, regionMode, sortMode, liveCategoryFilter]);
 
   const allPlayableCinemaMovies = useMemo(() => {
-    return visibleCatalog
-      .filter((c) => isCinemaMovieContent(c))
-      .sort((a, b) => b.ratingScore - a.ratingScore);
+    return sortCatalogItems(
+      visibleCatalog.filter((c) => isCinemaMovieContent(c)),
+      "VALUE_DESC",
+      "BALANCED_QUOTA"
+    );
   }, [visibleCatalog]);
 
   const cinemaItems = useMemo(() => {
@@ -642,18 +836,14 @@ export function App() {
       cinemaSubTab === "RANKINGS"
         ? allPlayableCinemaMovies
         : visibleCatalog.filter((c) => matchesCinemaSubTab(c, cinemaSubTab));
-    return baseList
-      .filter((c) => {
-        if (cinemaEraFilter === "2020s") return c.releaseYear >= 2020;
-        if (cinemaEraFilter === "2010s") return c.releaseYear >= 2010 && c.releaseYear < 2020;
-        if (cinemaEraFilter === "CLASSIC") return c.releaseYear > 0 && c.releaseYear < 2010;
-        return true;
-      })
-      .sort((a, b) => {
-        if (b.ratingScore !== a.ratingScore) return b.ratingScore - a.ratingScore;
-        return b.releaseYear - a.releaseYear;
-      });
-  }, [visibleCatalog, allPlayableCinemaMovies, cinemaSubTab, cinemaEraFilter]);
+    const eraFiltered = baseList.filter((c) => {
+      if (cinemaEraFilter === "2020s") return c.releaseYear >= 2020;
+      if (cinemaEraFilter === "2010s") return c.releaseYear >= 2010 && c.releaseYear < 2020;
+      if (cinemaEraFilter === "CLASSIC") return c.releaseYear > 0 && c.releaseYear < 2010;
+      return true;
+    });
+    return sortCatalogItems(eraFiltered, sortMode, regionMode);
+  }, [visibleCatalog, allPlayableCinemaMovies, cinemaSubTab, cinemaEraFilter, sortMode, regionMode]);
 
   const seriesItems = useMemo(
     () => visibleCatalog.filter((c) => isSeriesContent(c)),
@@ -714,6 +904,26 @@ export function App() {
     }
     return Array.from(map.values());
   }, [cloudStudyRooms, localStudyRooms]);
+
+  const freshDropItems = useMemo(() => {
+    if (homeShard?.freshDrops?.length) return homeShard.freshDrops;
+    return sortCatalogItems(
+      visibleCatalog.filter((c) => c.isFreshDrop),
+      "VALUE_DESC",
+      "BALANCED_QUOTA"
+    );
+  }, [homeShard, visibleCatalog]);
+
+  const newSinceLastVisitCount = useMemo(() => {
+    const mediaNew = allCatalog.filter((i) => {
+      const ts = i.publishedAtIso ? Date.parse(i.publishedAtIso) : 0;
+      return ts > lastVisitMs && i.isFreshDrop;
+    }).length;
+    const revNew = criticFeed.filter((r) => Date.parse(r.publishedAtIso) > lastVisitMs).length;
+    return mediaNew + revNew;
+  }, [allCatalog, criticFeed, lastVisitMs]);
+
+  const daypart = useMemo(() => getDaypartGreeting(), []);
 
   const mergedStudyNotes = useMemo(() => {
     const map = new Map<string, StudyGroupNote>();
@@ -803,15 +1013,177 @@ export function App() {
     }
   };
 
-  const handlePlayAudio = (item: CatalogItem) => {
+  const handleToggleFollow = useCallback(
+    (id: string, label: string) => {
+      setFollowedIds((prev) => {
+        const next = new Set(prev);
+        const nowFollowing = !next.has(id);
+        if (nowFollowing) next.add(id);
+        else next.delete(id);
+        showToast(nowFollowing ? `Following ${label}` : `Unfollowed ${label}`);
+        return next;
+      });
+    },
+    [showToast]
+  );
+
+  const handleShareLink = useCallback(
+    (title: string, id: string) => {
+      const url = `${window.location.origin}${window.location.pathname}?play=${encodeURIComponent(id)}`;
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(url).catch(() => {});
+      }
+      showToast(`Share link copied for ${title}`);
+    },
+    [showToast]
+  );
+
+  const handleQuickVote = useCallback(
+    (id: string, vote: "UP" | "DOWN") => {
+      setQuickVotes((prev) => ({ ...prev, [id]: vote }));
+      showToast(vote === "UP" ? "Marked Worth Watching" : "Got it — showing fewer like this");
+    },
+    [showToast]
+  );
+
+  const handleReportDeadStream = useCallback(
+    (dead: CatalogItem) => {
+      setQuarantinedIds((prev) => {
+        const next = new Set(prev);
+        next.add(dead.id);
+        return next;
+      });
+      const replacement = allCatalog.find(
+        (c) =>
+          c.id !== dead.id &&
+          !quarantinedIds.has(c.id) &&
+          c.healthStatus !== "QUARANTINED" &&
+          c.sourceType === dead.sourceType &&
+          (c.category === dead.category || c.regionPillar === dead.regionPillar)
+      );
+      if (replacement) {
+        setActivePlayerItem(replacement);
+        showToast(`Reported ${dead.name} — switched to ${replacement.name}`);
+      } else {
+        setActivePlayerItem(null);
+        showToast(`Reported & quarantined ${dead.name}`);
+      }
+    },
+    [allCatalog, quarantinedIds, showToast]
+  );
+
+  const handlePlayAudio = useCallback((item: CatalogItem) => {
     setActiveAudioItem(item);
     if (miniAudioRef.current) {
-      miniAudioRef.current.src = isBackendProxyLikelyAvailable()
-        ? apiUrl(`/api/proxy/stream?url=${encodeURIComponent(item.streamUrl)}`)
-        : item.streamUrl;
+      const isDirectAudio = /\.(mp3|m4a|aac|ogg|wav)(\?|$)/i.test(item.streamUrl);
+      miniAudioRef.current.src =
+        !isDirectAudio && isBackendProxyLikelyAvailable()
+          ? apiUrl(`/api/proxy/stream?url=${encodeURIComponent(item.streamUrl)}`)
+          : item.streamUrl;
+      miniAudioRef.current.playbackRate = playbackRate;
       miniAudioRef.current.play().catch(() => {});
     }
-  };
+  }, [playbackRate]);
+
+  const toAudioCatalogItem = (show: PodcastShow, ep: PodcastEpisode): CatalogItem => ({
+    id: ep.id,
+    name: `${ep.title} — ${show.title}`,
+    countryCode: show.regionPillar === "NEPAL" ? "np" : show.regionPillar === "INDIA" ? "in" : "us",
+    countryName: regionLabel(show.regionPillar),
+    flagEmoji: "🎙️",
+    category: show.category,
+    streamUrl: ep.audioUrl,
+    logoUrl: show.artworkUrl,
+    posterUrl: show.artworkUrl,
+    language: show.language,
+    audioLanguages: show.language,
+    maturityRating: "G",
+    isFeatured: false,
+    sourceOrigin: show.author,
+    sourceType: "PODCAST",
+    durationLabel: ep.durationLabel,
+    creatorHandle: show.author,
+    description: ep.description,
+    qualityLabel: "AUDIO",
+    ratingScore: 4.5,
+    releaseYear: new Date(ep.publishedAtIso).getUTCFullYear() || 2025,
+    genresCsv: `Podcast,${show.category}`,
+    hasCaptions: false,
+    probeSummary: `${show.title} • ${ep.durationLabel}`,
+    reviewCount: 0,
+    curatedRank: 0,
+    acclaimBadge: show.category,
+    verificationStatus: "VERIFIED",
+    healthStatus: "PASS",
+    regionPillar: show.regionPillar,
+    publishedAtIso: ep.publishedAtIso,
+  });
+
+  const handlePlayPodcastEpisode = useCallback(
+    (show: PodcastShow, ep: PodcastEpisode) => {
+      handlePlayAudio(toAudioCatalogItem(show, ep));
+    },
+    [handlePlayAudio]
+  );
+
+  const handleEnqueueEpisode = useCallback(
+    (show: PodcastShow, ep: PodcastEpisode) => {
+      const item = toAudioCatalogItem(show, ep);
+      setAudioQueue((prev) => [...prev.filter((x) => x.id !== item.id), item]);
+      showToast(`Queued: ${ep.title.slice(0, 32)}`);
+    },
+    [showToast]
+  );
+
+  const handleSkipQueue = useCallback(() => {
+    setAudioQueue((prev) => {
+      if (prev.length === 0) return prev;
+      const [next, ...rest] = prev;
+      handlePlayAudio(next);
+      return rest;
+    });
+  }, [handlePlayAudio]);
+
+  const handleRefreshLiveRadio = useCallback(async () => {
+    setLiveRadioRefreshing(true);
+    const country = regionMode === "NEPAL" ? "NP" : regionMode === "INDIA" ? "IN" : regionMode === "WEST" ? "US" : "";
+    const fresh = await fetchLiveRadioBrowser(country);
+    if (fresh.length > 0) {
+      setRadioApiStations((prev) => {
+        const m = new Map<string, CatalogItem>();
+        for (const s of fresh) m.set(s.id, s);
+        for (const s of prev) if (!m.has(s.id)) m.set(s.id, s);
+        return Array.from(m.values());
+      });
+      showToast(`Refreshed ${fresh.length} live FM stations`);
+    } else {
+      showToast("Live radio directory temporarily unreachable");
+    }
+    setLiveRadioRefreshing(false);
+  }, [regionMode, showToast]);
+
+  const handleSelectMood = useCallback(
+    (mood: string) => {
+      if (mood === "15m") {
+        setActiveTab("SHORTS");
+      } else if (mood === "date_night") {
+        setCinemaSubTab("MOVIES");
+        setSortMode("RATING");
+        setActiveTab("CINEMA");
+      } else if (mood === "late_night") {
+        setAudioInitialSubTab("STORIES");
+        setActiveTab("AUDIO_STORIES");
+      } else if (mood === "learn") {
+        setActiveTab("STUDY");
+      } else if (mood === "news") {
+        setLiveCategoryFilter("News");
+        setActiveTab("LIVE_TV");
+      } else if (mood === "family") {
+        setActiveTab("KIDS");
+      }
+    },
+    []
+  );
 
   const addHabitMinutes = useCallback((mins: number) => {
     const today = todayIsoDate();
@@ -826,7 +1198,7 @@ export function App() {
 
   const triggerInstantPlay = () => {
     const resume = continueWatchingItems[0]?.item;
-    const candidate = resume || recentPositiveMovies[0] || liveTvItems[0] || visibleCatalog[0];
+    const candidate = resume || freshDropItems[0] || recentPositiveMovies[0] || liveTvItems[0] || visibleCatalog[0];
     if (candidate) {
       addHabitMinutes(2);
       setActivePlayerItem(candidate);
@@ -871,19 +1243,22 @@ export function App() {
             aspectClass={aspect}
           />
         )}
+        <div className="thumb-vignette" />
         <div className="thumb-play-overlay" aria-hidden="true">
           <div className="thumb-play-circle">
             <Play size={18} fill="currentColor" />
           </div>
         </div>
         <span
-          className={`badge ${item.sourceType === "LIVE_TV" ? "live" : "quality"}`}
-          style={{ position: "absolute", top: 8, left: 8, zIndex: 2 }}
+          className={`card-micro-badge ${
+            item.sourceType === "LIVE_TV" ? "live" : item.isFreshDrop ? "verified" : ""
+          }`}
         >
-          {item.sourceType === "LIVE_TV" && (
-            <span className="live-dot" style={{ width: 6, height: 6, marginRight: 5 }} />
-          )}
-          {label}
+          {item.sourceType === "LIVE_TV"
+            ? "LIVE"
+            : item.isFreshDrop
+            ? "NEW"
+            : label}
         </span>
       </div>
     );
@@ -1074,15 +1449,17 @@ export function App() {
       {/* Main Content */}
       <main className="main-area">
         <header className="top-bar">
-          <div className="search-box">
+          <div className="search-box" onClick={() => setCommandOpen(true)} style={{ cursor: "pointer" }}>
             <Search size={16} color="var(--text-muted)" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search Nepali, Hindi, English cinema, Live TV, Radio..."
+              onClick={(e) => e.stopPropagation()}
+              placeholder="Search movies, series, Live TV, podcasts, reviews..."
               aria-label="Search SauraTV catalog"
             />
+            <span className="search-kbd" aria-hidden="true">Ctrl+K</span>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -1144,17 +1521,47 @@ export function App() {
 
         {activeTab === "HOME" && (
           <div className="page-container">
-            {activeHero && (
+            <div className="daypart-banner">
+              <div>
+                <h1 style={{ margin: 0, fontSize: 22 }}>{daypart.title}</h1>
+                <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 2 }}>
+                  {daypart.subtitle}
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                {catalogMeta?.generatedAt && (
+                  <span className="critic-chip" title="Automatic daily GitHub Actions catalog refresh">
+                    Updated {formatRelativeTime(catalogMeta.generatedAt)}
+                  </span>
+                )}
+                {newSinceLastVisitCount > 0 && (
+                  <span className="badge verified">
+                    +{newSinceLastVisitCount} New Since Last Visit
+                  </span>
+                )}
+                {habitStats.streakFreezeAvailable && (
+                  <span className="critic-chip" title="1 Streak Freeze protects your daily streak">
+                    Streak Freeze Ready
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {catalogLoading && !activeHero ? (
+              <HeroSkeleton />
+            ) : activeHero ? (
               <section className="hero-banner">
                 <div className="hero-content">
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <span className="badge live">
-                      {activeHero.sourceType === "LIVE_TV" ? "LIVE NOW" : "FEATURED"}
+                      {activeHero.sourceType === "LIVE_TV" ? "LIVE NOW" : "TOP VALUE"}
                     </span>
-                    <span className="badge quality">{activeHero.qualityLabel}</span>
-                    <span className="badge verified">★ {activeHero.ratingScore.toFixed(1)}</span>
+                    <span className="badge quality">{regionLabel(activeHero.regionPillar)}</span>
+                    <span className="badge verified">
+                      Val {Math.round(activeHero.valueScore || activeHero.ratingScore * 18)}
+                    </span>
                   </div>
-                  <h1 style={{ margin: 0, fontSize: 32 }}>{activeHero.name}</h1>
+                  <h2 style={{ margin: 0, fontSize: 32 }}>{activeHero.name}</h2>
                   <p style={{ margin: 0, color: "var(--text-muted)", maxWidth: 520, fontSize: 14 }}>
                     {activeHero.flagEmoji} {activeHero.language} • {activeHero.category} —{" "}
                     {activeHero.description || activeHero.probeSummary}
@@ -1177,6 +1584,26 @@ export function App() {
                     >
                       <Heart size={15} /> {favoriteIds.has(activeHero.id) ? "Saved" : "Save"}
                     </button>
+                    <button
+                      type="button"
+                      className="pill-btn"
+                      onClick={() => handleQuickVote(activeHero.id, "UP")}
+                      aria-label="Worth Watching"
+                    >
+                      <ThumbsUp
+                        size={14}
+                        color={quickVotes[activeHero.id] === "UP" ? "#22C58B" : undefined}
+                      />{" "}
+                      Worth It
+                    </button>
+                    <button
+                      type="button"
+                      className="pill-btn"
+                      onClick={() => handleShareLink(activeHero.name, activeHero.id)}
+                      aria-label="Share"
+                    >
+                      <Share2 size={14} /> Share
+                    </button>
                   </div>
                 </div>
                 <div className="hero-media">
@@ -1189,9 +1616,9 @@ export function App() {
                   />
                 </div>
               </section>
-            )}
+            ) : null}
 
-            {/* Step 2: Daily Streak & One-Tap Concierge */}
+            {/* Daily Habit Streak, Mood Shortcuts & Instant Resume */}
             <section className="glass-panel" style={{ padding: 16, marginBottom: 20, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 14 }}>
               <div style={{ flex: 1, minWidth: 230 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
@@ -1215,23 +1642,169 @@ export function App() {
                   type="button"
                   className="pill-btn"
                   onClick={() => {
+                    setAudioInitialSubTab("PODCASTS");
+                    setActiveTab("AUDIO_STORIES");
+                  }}
+                >
+                  <Mic size={14} /> Podcasts
+                </button>
+                <button
+                  type="button"
+                  className="pill-btn"
+                  onClick={() => {
                     setAudioInitialSubTab("STORIES");
                     setActiveTab("AUDIO_STORIES");
                   }}
                 >
                   <Moon size={14} /> Bedtime Stories
                 </button>
-                <button type="button" className="pill-btn" onClick={() => setActiveTab("STUDY")}>
-                  <GraduationCap size={14} /> Study Lounge
-                </button>
                 <button type="button" className="pill-btn" onClick={() => setActiveTab("REVIEWS")}>
-                  <MessageSquare size={14} /> Movie Reviews
+                  <Newspaper size={14} /> Critic Reviews
                 </button>
               </div>
             </section>
 
-            {catalogLoading && (
-              <p style={{ color: "var(--text-muted)" }}>Loading verified SauraTV streams...</p>
+            {catalogLoading && freshDropItems.length === 0 && (
+              <GridSkeleton count={6} ratio="ratio-wide" />
+            )}
+
+            {freshDropItems.length > 0 &&
+              renderMediaRail("Fresh Drops Today (Balanced NP • IN • West • Global)", freshDropItems, "CINEMA", "wide")}
+
+            {seriesShows.length > 0 && (
+              <section>
+                <div className="section-header">
+                  <h2 style={{ margin: 0, fontSize: 19 }}>Binge Series Shows</h2>
+                  <button
+                    type="button"
+                    className="pill-btn compact"
+                    onClick={() => {
+                      setCinemaSubTab("SERIES");
+                      setActiveTab("CINEMA");
+                    }}
+                  >
+                    All Series
+                  </button>
+                </div>
+                <div className="rail-scroll wide-rail">
+                  {seriesShows.slice(0, 12).map((show) => (
+                    <div
+                      key={show.seriesId}
+                      className="media-card"
+                      onClick={() => {
+                        void ensureShardLoaded("series").then(() => {
+                          setSelectedSeriesShow(show);
+                        });
+                        setSelectedSeriesShow(show);
+                      }}
+                    >
+                      <div className="thumb-wrap ratio-wide">
+                        <SmartMediaImage
+                          src={show.posterUrl || show.backdropUrl}
+                          alt={show.title}
+                          category={show.category}
+                          aspectClass="WIDESCREEN_16_9"
+                        />
+                        <div className="thumb-vignette" />
+                        <span className="card-micro-badge">
+                          {show.seasonCount}S • {show.episodeCount} EP
+                        </span>
+                      </div>
+                      <div className="card-body">
+                        <div className="card-title">{show.title}</div>
+                        <div className="card-meta">
+                          {regionLabel(show.regionPillar)} • {show.language} • Val {Math.round(show.valueScore)}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {podcastShows.length > 0 && (
+              <section>
+                <div className="section-header">
+                  <h2 style={{ margin: 0, fontSize: 19 }}>Top Podcast Shows</h2>
+                  <button
+                    type="button"
+                    className="pill-btn compact"
+                    onClick={() => {
+                      setAudioInitialSubTab("PODCASTS");
+                      setActiveTab("AUDIO_STORIES");
+                    }}
+                  >
+                    Podcast Hub ({podcastShows.length})
+                  </button>
+                </div>
+                <div className="rail-scroll square-rail">
+                  {podcastShows.slice(0, 14).map((pod) => (
+                    <div
+                      key={pod.id}
+                      className="media-card"
+                      onClick={() => {
+                        setSelectedPodcastShow(pod);
+                        setAudioInitialSubTab("PODCASTS");
+                        setActiveTab("AUDIO_STORIES");
+                      }}
+                    >
+                      <div className="thumb-wrap ratio-square">
+                        <SmartMediaImage
+                          src={pod.artworkUrl}
+                          alt={pod.title}
+                          category={pod.category}
+                          aspectClass="SQUARE_1_1"
+                        />
+                        <div className="thumb-vignette" />
+                        <span className="card-micro-badge verified">
+                          {pod.episodes.length} EP
+                        </span>
+                      </div>
+                      <div className="card-body">
+                        <div className="card-title">{pod.title}</div>
+                        <div className="card-meta">{pod.language} • {pod.category}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {criticFeed.length > 0 && (
+              <section>
+                <div className="section-header">
+                  <h2 style={{ margin: 0, fontSize: 19 }}>Live Critic & Press Reviews</h2>
+                  <button type="button" className="pill-btn compact" onClick={() => setActiveTab("REVIEWS")}>
+                    All Reviews ({criticFeed.length})
+                  </button>
+                </div>
+                <div className="rail-scroll wide-rail">
+                  {criticFeed.slice(0, 12).map((item) => (
+                    <a
+                      key={item.id}
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="media-card"
+                      style={{ padding: 14, gap: 8, textDecoration: "none" }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                        <span className="badge quality">{item.sourceName}</span>
+                        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                          {formatRelativeTime(item.publishedAtIso)}
+                        </span>
+                      </div>
+                      <div className="card-title">{item.title}</div>
+                      <div style={{ fontSize: 12, color: "var(--text-muted)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                        {item.summary}
+                      </div>
+                      <div style={{ marginTop: "auto", fontSize: 11, color: "var(--accent-soft)", fontWeight: 700 }}>
+                        {regionLabel(item.regionPillar)} • Read Source →
+                      </div>
+                    </a>
+                  ))}
+                </div>
+              </section>
             )}
 
             {continueWatchingItems.length > 0 && (
@@ -1535,26 +2108,38 @@ export function App() {
                   {filteredLiveChannels.length} live channels across Nepal, India, US, UK & World
                 </div>
               </div>
-              <div className="segmented-control" role="group" aria-label="Region filter">
-                {(
-                  [
-                    ["ALL", "All"],
-                    ["NP", "Nepal"],
-                    ["IN", "India"],
-                    ["US", "USA"],
-                    ["GB", "UK"],
-                    ["GL", "Global"],
-                  ] as const
-                ).map(([code, label]) => (
-                  <button
-                    key={code}
-                    type="button"
-                    className={`seg-btn ${liveRegionFilter === code ? "active" : ""}`}
-                    onClick={() => setLiveRegionFilter(code)}
-                  >
-                    {label}
-                  </button>
-                ))}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <div className="segmented-control" role="group" aria-label="Region quota filter">
+                  {(
+                    [
+                      ["BALANCED_QUOTA", "Balanced"],
+                      ["NEPAL", "Nepal"],
+                      ["INDIA", "India"],
+                      ["WEST", "West"],
+                      ["GLOBAL", "Global"],
+                    ] as Array<[RegionFilterMode, string]>
+                  ).map(([code, label]) => (
+                    <button
+                      key={code}
+                      type="button"
+                      className={`seg-btn ${regionMode === code ? "active" : ""}`}
+                      onClick={() => setRegionMode(code)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <select
+                  className="sort-select"
+                  aria-label="Sort channels"
+                  value={sortMode}
+                  onChange={(e) => setSortMode(e.target.value as SortMode)}
+                >
+                  <option value="VALUE_DESC">Value Score</option>
+                  <option value="RATING">Top Rated</option>
+                  <option value="POPULAR">Most Popular</option>
+                  <option value="NEWEST">Newest</option>
+                </select>
               </div>
             </div>
 
@@ -1627,13 +2212,15 @@ export function App() {
         )}
 
         {activeTab === "GUIDE" && (
-          <LiveGuideView
-            channels={visibleCatalog}
-            programs={epgPrograms}
-            reminders={reminders}
-            onPlayChannel={setActivePlayerItem}
-            onToggleReminder={(ch, prog) => void handleToggleReminder(ch, prog)}
-          />
+          <Suspense fallback={<PageSkeleton />}>
+            <LiveGuideView
+              channels={visibleCatalog}
+              programs={epgPrograms}
+              reminders={reminders}
+              onPlayChannel={setActivePlayerItem}
+              onToggleReminder={(ch, prog) => void handleToggleReminder(ch, prog)}
+            />
+          </Suspense>
         )}
 
         {activeTab === "CINEMA" && (
@@ -1645,7 +2232,38 @@ export function App() {
                   Curated films, series & documentaries only — university lectures live in Study Lounge.
                 </div>
               </div>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <div className="segmented-control" role="group" aria-label="Cinema region quota filter">
+                  {(
+                    [
+                      ["BALANCED_QUOTA", "Balanced"],
+                      ["NEPAL", "Nepal"],
+                      ["INDIA", "India"],
+                      ["WEST", "West"],
+                      ["GLOBAL", "Global"],
+                    ] as Array<[RegionFilterMode, string]>
+                  ).map(([code, label]) => (
+                    <button
+                      key={code}
+                      type="button"
+                      className={`seg-btn ${regionMode === code ? "active" : ""}`}
+                      onClick={() => setRegionMode(code)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <select
+                  className="sort-select"
+                  aria-label="Sort cinema"
+                  value={sortMode}
+                  onChange={(e) => setSortMode(e.target.value as SortMode)}
+                >
+                  <option value="VALUE_DESC">Value Score</option>
+                  <option value="NEWEST">Newest</option>
+                  <option value="RATING">Top Rated</option>
+                  <option value="POPULAR">Most Popular</option>
+                </select>
                 {(["ALL", "2020s", "2010s", "CLASSIC"] as const).map((era) => (
                   <button
                     key={era}
@@ -1692,7 +2310,38 @@ export function App() {
               </button>
             </div>
 
-            {cinemaSubTab === "RANKINGS" ? (
+            {cinemaSubTab === "SERIES" && seriesShows.length > 0 ? (
+              <div className="media-grid wide-grid">
+                {seriesShows
+                  .filter((s) => regionMode === "BALANCED_QUOTA" || s.regionPillar === regionMode)
+                  .map((show) => (
+                    <div
+                      key={show.seriesId}
+                      className="media-card"
+                      onClick={() => setSelectedSeriesShow(show)}
+                    >
+                      <div className="thumb-wrap ratio-wide">
+                        <SmartMediaImage
+                          src={show.posterUrl || show.backdropUrl}
+                          alt={show.title}
+                          category={show.category}
+                          aspectClass="WIDESCREEN_16_9"
+                        />
+                        <div className="thumb-vignette" />
+                        <span className="card-micro-badge">
+                          {show.seasonCount}S • {show.episodeCount} EP
+                        </span>
+                      </div>
+                      <div className="card-body">
+                        <div className="card-title">{show.title}</div>
+                        <div className="card-meta">
+                          {regionLabel(show.regionPillar)} • {show.language} • Val {Math.round(show.valueScore)}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            ) : cinemaSubTab === "RANKINGS" ? (
               <div className="media-grid">
                 {curatedRankings.map((r) => (
                   <div
@@ -1788,164 +2437,187 @@ export function App() {
         )}
 
         {activeTab === "REVIEWS" && (
-          <ReviewsHubView
-            recentPositiveMovies={recentPositiveMovies}
-            allPlayableMovies={allPlayableCinemaMovies}
-            radarItems={radarItems}
-            reviews={mergedReviews}
-            aggregates={reviewAggregates}
-            userRatings={userRatings}
-            onPlayItem={setActivePlayerItem}
-            onSubmitReview={async (input) => {
-              const author = currentUser?.displayName || currentUser?.email?.split("@")[0] || "SauraTV Viewer";
-              const optimistic: MediaReviewEntry = {
-                id: `rev_${Date.now()}`,
-                userId: currentUser?.uid || "guest_web",
-                authorName: author,
-                streamId: input.streamId,
-                streamTitle: input.streamTitle,
-                posterUrl: input.posterUrl,
-                starRating: input.starRating,
-                headline: input.headline,
-                reviewText: input.reviewText,
-                containsSpoilers: input.containsSpoilers,
-                verdictTag: input.verdictTag,
-                watchedDateIso: todayIsoDate(),
-                helpfulCount: 1,
-              };
-              setLocalReviews((prev) => [
-                optimistic,
-                ...prev.filter((r) => !(r.streamId === input.streamId && r.userId === optimistic.userId)),
-              ]);
-              addHabitMinutes(2);
-              if (currentUser) {
-                await submitCommunityReviewCloud(currentUser, input);
-              }
-              showToast(`Published review for ${input.streamTitle}`);
-            }}
-            onVoteHelpful={(streamId, ownerUid) => {
-              setLocalReviews((prev) =>
-                prev.map((r) =>
-                  r.streamId === streamId && r.userId === ownerUid
-                    ? { ...r, helpfulCount: r.helpfulCount + 1 }
-                    : r
-                )
-              );
-              if (currentUser) {
-                void voteHelpfulReviewCloud(currentUser.uid, streamId, ownerUid).catch(() => {});
-              }
-            }}
-          />
+          <Suspense fallback={<PageSkeleton />}>
+            <ReviewsHubView
+              recentPositiveMovies={recentPositiveMovies}
+              allPlayableMovies={allPlayableCinemaMovies}
+              radarItems={radarItems}
+              criticFeed={criticFeed}
+              reviews={mergedReviews}
+              aggregates={reviewAggregates}
+              userRatings={userRatings}
+              onPlayItem={setActivePlayerItem}
+              onSubmitReview={async (input) => {
+                const author = currentUser?.displayName || currentUser?.email?.split("@")[0] || "SauraTV Viewer";
+                const optimistic: MediaReviewEntry = {
+                  id: `rev_${Date.now()}`,
+                  userId: currentUser?.uid || "guest_web",
+                  authorName: author,
+                  streamId: input.streamId,
+                  streamTitle: input.streamTitle,
+                  posterUrl: input.posterUrl,
+                  starRating: input.starRating,
+                  headline: input.headline,
+                  reviewText: input.reviewText,
+                  containsSpoilers: input.containsSpoilers,
+                  verdictTag: input.verdictTag,
+                  watchedDateIso: todayIsoDate(),
+                  helpfulCount: 1,
+                };
+                setLocalReviews((prev) => [
+                  optimistic,
+                  ...prev.filter((r) => !(r.streamId === input.streamId && r.userId === optimistic.userId)),
+                ]);
+                addHabitMinutes(2);
+                if (currentUser) {
+                  await submitCommunityReviewCloud(currentUser, input);
+                }
+                showToast(`Published review for ${input.streamTitle}`);
+              }}
+              onVoteHelpful={(streamId, ownerUid) => {
+                setLocalReviews((prev) =>
+                  prev.map((r) =>
+                    r.streamId === streamId && r.userId === ownerUid
+                      ? { ...r, helpfulCount: r.helpfulCount + 1 }
+                      : r
+                  )
+                );
+                if (currentUser) {
+                  void voteHelpfulReviewCloud(currentUser.uid, streamId, ownerUid).catch(() => {});
+                }
+              }}
+            />
+          </Suspense>
         )}
 
         {activeTab === "STUDY" && (
-          <StudyGroupsView
-            rooms={mergedStudyRooms}
-            selectedRoomId={selectedStudyGroupId}
-            members={studyMembers}
-            notes={mergedStudyNotes}
-            openCourses={openStudyCourses}
-            onSelectRoom={setSelectedStudyGroupId}
-            onCreateRoom={async (input) => {
-              const nowMs = Date.now();
-              const optimistic: StudyGroupRoom = {
-                id: `grp_${nowMs % 1_000_000}`,
-                hostUid: currentUser?.uid || "guest_web",
-                hostName: currentUser?.displayName || "SauraTV Scholar",
-                title: input.title,
-                subjectArea: input.subjectArea,
-                description: input.description,
-                visibility: "PUBLIC",
-                activeStreamId: input.activeStreamId,
-                activeStreamTitle: input.activeStreamTitle,
-                playlistStreamIds: input.activeStreamId ? [input.activeStreamId] : [],
-                focusPhase: "FOCUS",
-                focusDurationMin: input.focusDurationMin,
-                breakDurationMin: input.breakDurationMin,
-                phaseStartedAtMs: nowMs,
-                phaseEndsAtMs: nowMs + input.focusDurationMin * 60_000,
-                memberCount: 1,
-              };
-              setLocalStudyRooms((prev) => [optimistic, ...prev]);
-              setSelectedStudyGroupId(optimistic.id);
-              if (currentUser) {
-                const realId = await createStudyGroupCloud(currentUser, input);
-                setSelectedStudyGroupId(realId);
-              }
-              showToast(`Launched Study Room: ${input.title}`);
-            }}
-            onTogglePhase={async (room) => {
-              const nextPhase = room.focusPhase === "FOCUS" ? "BREAK" : "FOCUS";
-              const mins = nextPhase === "FOCUS" ? room.focusDurationMin : room.breakDurationMin;
-              const nowMs = Date.now();
-              setLocalStudyRooms((prev) =>
-                prev.map((r) =>
-                  r.id === room.id
-                    ? { ...r, focusPhase: nextPhase, phaseStartedAtMs: nowMs, phaseEndsAtMs: nowMs + mins * 60_000 }
-                    : r
-                )
-              );
-              addHabitMinutes(nextPhase === "BREAK" ? room.focusDurationMin : 1);
-              if (currentUser) {
-                await togglePomodoroPhaseCloud(room.id, nextPhase, mins).catch(() => {});
-              }
-            }}
-            onPostNote={async (room, timestampLabel, noteText) => {
-              const optimistic: StudyGroupNote = {
-                id: `note_${Date.now()}`,
-                userId: currentUser?.uid || "guest_web",
-                authorName: currentUser?.displayName || "Learner",
-                streamId: room.id,
-                timestampLabel,
-                noteText,
-                roomVisibility: room.visibility,
-              };
-              setLocalStudyNotes((prev) => [optimistic, ...prev]);
-              if (currentUser) {
-                await postStudyNoteCloud(room.id, currentUser, {
+          <Suspense fallback={<PageSkeleton />}>
+            <StudyGroupsView
+              rooms={mergedStudyRooms}
+              selectedRoomId={selectedStudyGroupId || mergedStudyRooms[0]?.id || ""}
+              members={studyMembers}
+              notes={mergedStudyNotes}
+              openCourses={openStudyCourses}
+              onSelectRoom={setSelectedStudyGroupId}
+              onCreateRoom={async (input) => {
+                const nowMs = Date.now();
+                const optimistic: StudyGroupRoom = {
+                  id: `grp_${nowMs % 1_000_000}`,
+                  hostUid: currentUser?.uid || "guest_web",
+                  hostName: currentUser?.displayName || "SauraTV Scholar",
+                  title: input.title,
+                  subjectArea: input.subjectArea,
+                  description: input.description,
+                  visibility: "PUBLIC",
+                  activeStreamId: input.activeStreamId,
+                  activeStreamTitle: input.activeStreamTitle,
+                  playlistStreamIds: input.activeStreamId ? [input.activeStreamId] : [],
+                  focusPhase: "FOCUS",
+                  focusDurationMin: input.focusDurationMin,
+                  breakDurationMin: input.breakDurationMin,
+                  phaseStartedAtMs: nowMs,
+                  phaseEndsAtMs: nowMs + input.focusDurationMin * 60_000,
+                  memberCount: 1,
+                };
+                setLocalStudyRooms((prev) => [optimistic, ...prev]);
+                setSelectedStudyGroupId(optimistic.id);
+                if (currentUser) {
+                  const realId = await createStudyGroupCloud(currentUser, input);
+                  setSelectedStudyGroupId(realId);
+                }
+                showToast(`Launched Study Room: ${input.title}`);
+              }}
+              onTogglePhase={async (room) => {
+                const nextPhase = room.focusPhase === "FOCUS" ? "BREAK" : "FOCUS";
+                const mins = nextPhase === "FOCUS" ? room.focusDurationMin : room.breakDurationMin;
+                const nowMs = Date.now();
+                setLocalStudyRooms((prev) =>
+                  prev.map((r) =>
+                    r.id === room.id
+                      ? { ...r, focusPhase: nextPhase, phaseStartedAtMs: nowMs, phaseEndsAtMs: nowMs + mins * 60_000 }
+                      : r
+                  )
+                );
+                addHabitMinutes(nextPhase === "BREAK" ? room.focusDurationMin : 1);
+                if (currentUser) {
+                  await togglePomodoroPhaseCloud(room.id, nextPhase, mins).catch(() => {});
+                }
+              }}
+              onPostNote={async (room, timestampLabel, noteText) => {
+                const optimistic: StudyGroupNote = {
+                  id: `note_${Date.now()}`,
+                  userId: currentUser?.uid || "guest_web",
+                  authorName: currentUser?.displayName || "Learner",
+                  streamId: room.id,
                   timestampLabel,
                   noteText,
-                  streamId: room.activeStreamId,
-                });
-              }
-            }}
-            onPlayCourse={(course) => {
-              addHabitMinutes(3);
-              setActivePlayerItem(course);
-            }}
-          />
+                  roomVisibility: room.visibility,
+                };
+                setLocalStudyNotes((prev) => [optimistic, ...prev]);
+                if (currentUser) {
+                  await postStudyNoteCloud(room.id, currentUser, {
+                    timestampLabel,
+                    noteText,
+                    streamId: room.activeStreamId,
+                  });
+                }
+              }}
+              onPlayCourse={(course) => {
+                addHabitMinutes(3);
+                setActivePlayerItem(course);
+              }}
+            />
+          </Suspense>
         )}
 
         {activeTab === "SHORTS" && (
-          <ShortsFeedView shorts={shortsItems} onOpenPlayer={setActivePlayerItem} />
+          <Suspense fallback={<PageSkeleton />}>
+            <ShortsFeedView shorts={shortsItems} onOpenPlayer={setActivePlayerItem} />
+          </Suspense>
         )}
 
         {activeTab === "AUDIO_STORIES" && (
-          <AudioAndStoriesHub
-            radioStations={radioStations}
-            podcasts={podcasts}
-            activeAudio={activeAudioItem}
-            onPlayAudio={handlePlayAudio}
-            onOpenWatchPlayer={setActivePlayerItem}
-            initialSubTab={audioInitialSubTab}
-          />
+          <Suspense fallback={<PageSkeleton />}>
+            <AudioAndStoriesHub
+              radioStations={radioStations}
+              podcasts={podcasts}
+              podcastShows={podcastShows}
+              followedIds={followedIds}
+              activeAudio={activeAudioItem}
+              onPlayAudio={handlePlayAudio}
+              onOpenWatchPlayer={setActivePlayerItem}
+              onToggleFollow={handleToggleFollow}
+              onPlayPodcastEpisode={handlePlayPodcastEpisode}
+              onEnqueueEpisode={handleEnqueueEpisode}
+              onShare={handleShareLink}
+              selectedPodcastShow={selectedPodcastShow}
+              onSelectPodcastShow={setSelectedPodcastShow}
+              onRefreshLiveRadio={() => void handleRefreshLiveRadio()}
+              liveRadioRefreshing={liveRadioRefreshing}
+              initialSubTab={audioInitialSubTab}
+            />
+          </Suspense>
         )}
 
         {activeTab === "KIDS" && (
-          <KidsCornerView
-            kidsItems={kidsItems}
-            prefs={prefs}
-            onUnlockAdults={() => {
-              setKidsModeLocked(false);
-              setActiveTab("HOME");
-              showToast("Kids lock unlocked");
-            }}
-            onPlayItem={setActivePlayerItem}
-          />
+          <Suspense fallback={<PageSkeleton />}>
+            <KidsCornerView
+              kidsItems={kidsItems}
+              prefs={prefs}
+              onUnlockAdults={() => {
+                setKidsModeLocked(false);
+                setActiveTab("HOME");
+                showToast("Kids lock unlocked");
+              }}
+              onPlayItem={setActivePlayerItem}
+            />
+          </Suspense>
         )}
 
         {activeTab === "EXPLORE" && (
-          <ExploreAndAiView catalog={visibleCatalog} onPlayItem={setActivePlayerItem} />
+          <Suspense fallback={<PageSkeleton />}>
+            <ExploreAndAiView catalog={visibleCatalog} onPlayItem={setActivePlayerItem} />
+          </Suspense>
         )}
 
         {activeTab === "WATCHLIST" && (
@@ -2007,66 +2679,41 @@ export function App() {
         )}
 
         {activeTab === "STUDIO" && (
-          <StudioView
-            isSignedIn={Boolean(currentUser)}
-            isAdmin={isAdmin}
-            allCatalog={allCatalog}
-            personalStreams={personalStreams}
-            onPlayItem={setActivePlayerItem}
-            onBatchImportWorldVaults={async () => {
-              let imported = 0;
-              if (!isStaticPagesHost()) {
-                const [vaultRes, radarRes] = await Promise.all([
-                  fetch(apiUrl("/api/free-vaults")).catch(() => null),
-                  fetch(apiUrl("/api/releases/radar")).catch(() => null),
-                ]);
-                if (vaultRes && isJsonResponse(vaultRes)) {
-                  const v = (await vaultRes.json()) as { items: CatalogItem[] };
-                  setFreeVaultItems(v.items || []);
-                  imported += (v.items || []).length;
-                }
-                if (radarRes && isJsonResponse(radarRes)) {
-                  const r = (await radarRes.json()) as { items: ReleaseRadarItem[] };
-                  setRadarItems(r.items || []);
-                }
-              }
-              if (imported === 0) {
-                const snapRes = await fetch("./static-catalog.json").catch(() => null);
-                if (snapRes && isJsonResponse(snapRes)) {
-                  const snap = (await snapRes.json()) as {
-                    freeVaults?: CatalogItem[];
-                    radar?: ReleaseRadarItem[];
-                  };
-                  setFreeVaultItems(snap.freeVaults || []);
-                  setRadarItems(snap.radar || []);
-                  imported = (snap.freeVaults || []).length;
-                }
-              }
-              return imported;
-            }}
-            onQuarantineBroken={() => {
-              const broken = allCatalog.filter(
-                (c) => c.verificationStatus === "UNVERIFIED" || !c.streamUrl.startsWith("http")
-              );
-              setQuarantinedIds((prev) => {
-                const next = new Set(prev);
-                broken.forEach((b) => next.add(b.id));
-                return next;
-              });
-              return broken.length;
-            }}
-            onSaveStream={async (item, target) => {
-              if (!currentUser) {
-                setPersonalStreams((prev) => {
-                  const next = [item, ...prev.filter((p) => p.id !== item.id)];
-                  localStorage.setItem(STORAGE_KEYS.personal, JSON.stringify(next));
+          <Suspense fallback={<PageSkeleton />}>
+            <StudioView
+              isSignedIn={Boolean(currentUser)}
+              isAdmin={isAdmin}
+              allCatalog={allCatalog}
+              personalStreams={personalStreams}
+              onPlayItem={setActivePlayerItem}
+              onBatchImportWorldVaults={async () => {
+                await Promise.all([ensureShardLoaded("live"), ensureShardLoaded("cinema"), ensureShardLoaded("series")]);
+                return allCatalog.length;
+              }}
+              onQuarantineBroken={() => {
+                const broken = allCatalog.filter(
+                  (c) => c.verificationStatus === "UNVERIFIED" || !c.streamUrl.startsWith("http")
+                );
+                setQuarantinedIds((prev) => {
+                  const next = new Set(prev);
+                  broken.forEach((b) => next.add(b.id));
                   return next;
                 });
-                return;
-              }
-              await savePersonalOrManagedStreamCloud(currentUser.uid, item, target);
-            }}
-          />
+                return broken.length;
+              }}
+              onSaveStream={async (item, target) => {
+                if (!currentUser) {
+                  setPersonalStreams((prev) => {
+                    const next = [item, ...prev.filter((p) => p.id !== item.id)];
+                    localStorage.setItem(STORAGE_KEYS.personal, JSON.stringify(next));
+                    return next;
+                  });
+                  return;
+                }
+                await savePersonalOrManagedStreamCloud(currentUser.uid, item, target);
+              }}
+            />
+          </Suspense>
         )}
 
         {activeTab === "SETTINGS" && (
@@ -2173,31 +2820,68 @@ export function App() {
         })}
       </nav>
 
-      {/* Persistent Sticky Radio / Podcast Mini-Player */}
-      <audio ref={miniAudioRef} />
+      {/* Persistent Sticky Radio / Podcast Mini-Player with Queue & Speed */}
+      <audio ref={miniAudioRef} onEnded={handleSkipQueue} />
       {activeAudioItem && (
         <div className="mini-player-bar">
-          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: 1 }}>
             <Volume2 size={18} color="#05CBFD" />
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 700, fontSize: 13 }}>{activeAudioItem.name}</div>
+              <div style={{ fontWeight: 700, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {activeAudioItem.name}
+              </div>
               <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
                 {activeAudioItem.sourceType} • {activeAudioItem.language}
+                {audioQueue.length > 0 ? ` • ${audioQueue.length} queued` : ""}
               </div>
             </div>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             <button
               type="button"
-              className="pill-btn"
-              onClick={() => setActivePlayerItem(activeAudioItem)}
+              className="audio-speed-btn"
+              title="Back 15s"
+              onClick={() => {
+                if (miniAudioRef.current) {
+                  miniAudioRef.current.currentTime = Math.max(0, miniAudioRef.current.currentTime - 15);
+                }
+              }}
             >
-              <Sparkles size={13} /> Open
+              <RotateCcw size={12} />
             </button>
             <button
               type="button"
-              className="pill-btn"
-              aria-label="Stop Radio"
+              className="audio-speed-btn"
+              title="Forward 30s"
+              onClick={() => {
+                if (miniAudioRef.current) {
+                  miniAudioRef.current.currentTime += 30;
+                }
+              }}
+            >
+              <RotateCw size={12} />
+            </button>
+            <button
+              type="button"
+              className="audio-speed-btn"
+              title="Cycle playback speed"
+              onClick={() => {
+                const speeds = [1, 1.25, 1.5, 2];
+                const idx = speeds.indexOf(playbackRate);
+                setPlaybackRate(speeds[(idx + 1) % speeds.length]);
+              }}
+            >
+              {playbackRate}x
+            </button>
+            {audioQueue.length > 0 && (
+              <button type="button" className="audio-speed-btn" onClick={handleSkipQueue} title="Next in queue">
+                <SkipForward size={12} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="pill-btn compact"
+              aria-label="Stop Audio"
               onClick={() => {
                 miniAudioRef.current?.pause();
                 setActiveAudioItem(null);
@@ -2208,6 +2892,41 @@ export function App() {
           </div>
         </div>
       )}
+
+      {/* Global Command Search Palette (Ctrl+K / /) */}
+      <GlobalCommandModal
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        items={allCatalog}
+        series={seriesShows}
+        podcasts={podcastShows}
+        reviews={criticFeed}
+        onPlayItem={(item) => {
+          addHabitMinutes(2);
+          setActivePlayerItem(item);
+        }}
+        onOpenSeries={(show) => setSelectedSeriesShow(show)}
+        onOpenPodcast={(pod) => {
+          setSelectedPodcastShow(pod);
+          setAudioInitialSubTab("PODCASTS");
+          setActiveTab("AUDIO_STORIES");
+        }}
+        onSelectMood={handleSelectMood}
+      />
+
+      {/* Series Binge Drawer Modal */}
+      <SeriesDrawerModal
+        show={selectedSeriesShow}
+        watchHistory={watchHistory}
+        followedIds={followedIds}
+        onClose={() => setSelectedSeriesShow(null)}
+        onPlayEpisode={(ep) => {
+          addHabitMinutes(2);
+          setActivePlayerItem(ep);
+        }}
+        onToggleFollow={handleToggleFollow}
+        onShare={handleShareLink}
+      />
 
       {/* Unified Theater Player */}
       {activePlayerItem && (
@@ -2224,6 +2943,7 @@ export function App() {
           onSaveProgress={handleSaveProgress}
           onPlayItem={setActivePlayerItem}
           onRateItem={(item, score) => void handleRateItem(item, score)}
+          onReportDeadStream={handleReportDeadStream}
         />
       )}
 

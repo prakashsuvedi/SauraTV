@@ -30,6 +30,22 @@ interface StudyGroupsViewProps {
   onPlayCourse: (item: CatalogItem) => void;
 }
 
+function PomodoroClockDisplay({ phaseEndsAtMs }: { phaseEndsAtMs: number }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const remainingSec = Math.max(0, Math.floor((phaseEndsAtMs - nowMs) / 1000));
+  const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
+  const ss = String(remainingSec % 60).padStart(2, "0");
+  return (
+    <span style={{ fontSize: 34, fontWeight: 800, color: "#05CBFD", fontVariantNumeric: "tabular-nums" }}>
+      {mm}:{ss}
+    </span>
+  );
+}
+
 export function StudyGroupsView({
   rooms,
   selectedRoomId,
@@ -51,27 +67,14 @@ export function StudyGroupsView({
   const [goalCheckedIn, setGoalCheckedIn] = useState<string | null>(null);
   const [noteTimestamp, setNoteTimestamp] = useState("08:15");
   const [noteText, setNoteText] = useState("");
-  const [nowMs, setNowMs] = useState(Date.now());
-
-  useEffect(() => {
-    const t = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(t);
-  }, []);
 
   const filteredRooms = useMemo(() => {
     if (subjectFilter === "All") return rooms;
-    const hit = rooms.filter((r) => r.subjectArea.toLowerCase().includes(subjectFilter.toLowerCase()));
-    return hit.length > 0 ? hit : rooms;
+    return rooms.filter((r) => r.subjectArea.toLowerCase().includes(subjectFilter.toLowerCase()));
   }, [rooms, subjectFilter]);
 
   const activeRoom =
-    rooms.find((r) => r.id === selectedRoomId) || filteredRooms[0] || null;
-
-  const remainingSec = activeRoom
-    ? Math.max(0, Math.floor((activeRoom.phaseEndsAtMs - nowMs) / 1000))
-    : 25 * 60;
-  const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
-  const ss = String(remainingSec % 60).padStart(2, "0");
+    filteredRooms.find((r) => r.id === selectedRoomId) || filteredRooms[0] || null;
 
   const handleCreate = async () => {
     if (!newTitle.trim()) return;
@@ -197,6 +200,18 @@ export function StudyGroupsView({
         ))}
       </div>
 
+      {filteredRooms.length === 0 && (
+        <div
+          className="glass-panel"
+          style={{ padding: 20, marginBottom: 22, color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}
+        >
+          <span>No active study rooms in <strong>{subjectFilter}</strong> yet — launch the first sprint below.</span>
+          <button type="button" className="pill-btn compact primary" onClick={() => setShowCreate(true)}>
+            <Plus size={13} /> Create {subjectFilter} Room
+          </button>
+        </div>
+      )}
+
       {activeRoom && (
         <div
           style={{
@@ -224,9 +239,7 @@ export function StudyGroupsView({
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <Timer size={28} color="#05CBFD" />
-                <span style={{ fontSize: 34, fontWeight: 800, color: "#05CBFD", fontVariantNumeric: "tabular-nums" }}>
-                  {mm}:{ss}
-                </span>
+                <PomodoroClockDisplay phaseEndsAtMs={activeRoom.phaseEndsAtMs} />
               </div>
               <div style={{ display: "flex", gap: 8 }}>
                 <button

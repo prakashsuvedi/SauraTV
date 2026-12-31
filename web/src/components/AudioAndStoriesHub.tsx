@@ -6,6 +6,7 @@ import {
   Moon,
   Play,
   Radio,
+  RefreshCw,
   Sparkles,
   Square,
   Sun,
@@ -14,15 +15,33 @@ import {
   Wind,
 } from "lucide-react";
 import { SAURATV_STORIES } from "../data/storiesCatalog";
-import type { CatalogItem, StoryAudience, StoryEntry, StoryLanguage } from "../types";
+import type {
+  CatalogItem,
+  PodcastEpisode,
+  PodcastShow,
+  StoryAudience,
+  StoryEntry,
+  StoryLanguage,
+} from "../types";
+import { PodcastHubView } from "./PodcastHubView";
 import { SmartMediaImage } from "./SmartMediaImage";
 
 interface AudioAndStoriesHubProps {
   radioStations: CatalogItem[];
   podcasts: CatalogItem[];
+  podcastShows?: PodcastShow[];
+  followedIds?: Set<string>;
   activeAudio: CatalogItem | null;
   onPlayAudio: (item: CatalogItem) => void;
   onOpenWatchPlayer: (item: CatalogItem) => void;
+  onToggleFollow?: (id: string, label: string) => void;
+  onPlayPodcastEpisode?: (show: PodcastShow, episode: PodcastEpisode) => void;
+  onEnqueueEpisode?: (show: PodcastShow, episode: PodcastEpisode) => void;
+  onShare?: (title: string, id: string) => void;
+  selectedPodcastShow?: PodcastShow | null;
+  onSelectPodcastShow?: (show: PodcastShow | null) => void;
+  onRefreshLiveRadio?: () => void;
+  liveRadioRefreshing?: boolean;
   initialSubTab?: "RADIO" | "PODCASTS" | "STORIES";
 }
 
@@ -198,12 +217,23 @@ class SleepAmbientSynth {
 export function AudioAndStoriesHub({
   radioStations,
   podcasts,
+  podcastShows = [],
+  followedIds = new Set(),
   activeAudio,
   onPlayAudio,
   onOpenWatchPlayer,
+  onToggleFollow,
+  onPlayPodcastEpisode,
+  onEnqueueEpisode,
+  onShare,
+  selectedPodcastShow = null,
+  onSelectPodcastShow,
+  onRefreshLiveRadio,
+  liveRadioRefreshing = false,
   initialSubTab = "RADIO",
 }: AudioAndStoriesHubProps) {
   const [subTab, setSubTab] = useState<"RADIO" | "PODCASTS" | "STORIES">(initialSubTab);
+  const [internalSelectedShow, setInternalSelectedShow] = useState<PodcastShow | null>(null);
   const [storyLang, setStoryLang] = useState<"ALL" | StoryLanguage>("ALL");
   const [storyAudience, setStoryAudience] = useState<"ALL" | StoryAudience>("ALL");
   const [activeStory, setActiveStory] = useState<StoryEntry | null>(SAURATV_STORIES[0]);
@@ -396,7 +426,7 @@ export function AudioAndStoriesHub({
         <div>
           <h1 style={{ margin: 0, fontSize: 28 }}>Audio Hub & Night Stories</h1>
           <p style={{ margin: "4px 0 0", color: "var(--text-muted)", fontSize: 14 }}>
-            {radioStations.length} Live FM stations, {podcasts.length} Podcasts, and {SAURATV_STORIES.length} Stories ({nightCount} Deep-Sleep Night Tales with sleepy voice & ambient soundscapes).
+            {radioStations.length} Live FM stations, {podcastShows.length || podcasts.length} Podcast Shows, and {SAURATV_STORIES.length} Stories ({nightCount} Deep-Sleep Night Tales with sleepy voice & ambient soundscapes).
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -412,7 +442,7 @@ export function AudioAndStoriesHub({
             className={`pill-btn ${subTab === "PODCASTS" ? "primary" : ""}`}
             onClick={() => setSubTab("PODCASTS")}
           >
-            <Mic size={15} /> Podcasts ({podcasts.length})
+            <Mic size={15} /> Podcasts ({podcastShows.length || podcasts.length})
           </button>
           <button
             type="button"
@@ -425,67 +455,99 @@ export function AudioAndStoriesHub({
       </div>
 
       {subTab === "RADIO" && (
-        <div className="media-grid square-grid">
-          {radioStations.map((st) => {
-            const isPlaying = activeAudio?.id === st.id;
-            return (
-              <div
-                key={st.id}
-                className="media-card"
-                onClick={() => onPlayAudio(st)}
-                style={{ borderColor: isPlaying ? "var(--accent)" : undefined }}
+        <div>
+          {onRefreshLiveRadio && (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, flexWrap: "wrap", gap: 10 }}>
+              <span style={{ fontSize: 13, color: "var(--text-muted)" }}>
+                Live directory powered by Radio Browser with verified HTTPS audio streams.
+              </span>
+              <button
+                type="button"
+                className="pill-btn compact"
+                disabled={liveRadioRefreshing}
+                onClick={onRefreshLiveRadio}
               >
-                <div className="thumb-wrap ratio-square">
-                  <SmartMediaImage
-                    src={st.logoUrl}
-                    alt={st.name}
-                    category="LIVE FM"
-                    aspectClass="SQUARE_1_1"
-                  />
-                  <span className="badge live" style={{ position: "absolute", top: 10, left: 10 }}>
-                    {isPlaying ? "PLAYING FM" : "LIVE FM"}
-                  </span>
-                </div>
-                <div className="card-body">
-                  <div className="card-title">{st.name}</div>
-                  <div className="card-meta">
-                    {st.flagEmoji} {st.countryName} • {st.language}
+                <RefreshCw size={13} />
+                {liveRadioRefreshing ? "Refreshing..." : "Refresh Live Radio"}
+              </button>
+            </div>
+          )}
+          <div className="media-grid square-grid">
+            {radioStations.map((st) => {
+              const isPlaying = activeAudio?.id === st.id;
+              return (
+                <div
+                  key={st.id}
+                  className="media-card"
+                  onClick={() => onPlayAudio(st)}
+                  style={{ borderColor: isPlaying ? "var(--accent)" : undefined }}
+                >
+                  <div className="thumb-wrap ratio-square">
+                    <SmartMediaImage
+                      src={st.logoUrl}
+                      alt={st.name}
+                      category="LIVE FM"
+                      aspectClass="SQUARE_1_1"
+                    />
+                    <div className="thumb-vignette" />
+                    <span className="card-micro-badge live">
+                      {isPlaying ? "PLAYING" : "FM"}
+                    </span>
+                  </div>
+                  <div className="card-body">
+                    <div className="card-title">{st.name}</div>
+                    <div className="card-meta">
+                      {st.flagEmoji} {st.countryName} • {st.language}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
 
       {subTab === "PODCASTS" && (
-        <div className="media-grid square-grid">
-          {podcasts.map((pod) => (
-            <div
-              key={pod.id}
-              className="media-card"
-              onClick={() => onOpenWatchPlayer(pod)}
-            >
-              <div className="thumb-wrap ratio-square">
-                <SmartMediaImage
-                  src={pod.logoUrl}
-                  alt={pod.name}
-                  category="PODCAST"
-                  aspectClass="SQUARE_1_1"
-                />
-                <span className="badge quality" style={{ position: "absolute", top: 10, left: 10 }}>
-                  PODCAST
-                </span>
-              </div>
-              <div className="card-body">
-                <div className="card-title">{pod.name}</div>
-                <div className="card-meta">
-                  {pod.creatorHandle} • {pod.category}
+        podcastShows.length > 0 && onPlayPodcastEpisode && onEnqueueEpisode ? (
+          <PodcastHubView
+            shows={podcastShows}
+            followedIds={followedIds}
+            activeAudioUrl={activeAudio?.streamUrl}
+            onToggleFollow={onToggleFollow || (() => {})}
+            onPlayEpisode={onPlayPodcastEpisode}
+            onEnqueueEpisode={onEnqueueEpisode}
+            onShare={onShare || (() => {})}
+            selectedShow={onSelectPodcastShow ? selectedPodcastShow : internalSelectedShow}
+            onSelectShow={onSelectPodcastShow || setInternalSelectedShow}
+          />
+        ) : (
+          <div className="media-grid square-grid">
+            {podcasts.map((pod) => (
+              <div
+                key={pod.id}
+                className="media-card"
+                onClick={() => onOpenWatchPlayer(pod)}
+              >
+                <div className="thumb-wrap ratio-square">
+                  <SmartMediaImage
+                    src={pod.logoUrl}
+                    alt={pod.name}
+                    category="PODCAST"
+                    aspectClass="SQUARE_1_1"
+                  />
+                  <div className="thumb-vignette" />
+                  <span className="card-micro-badge">PODCAST</span>
+                </div>
+                <div className="card-body">
+                  <div className="card-title">{pod.name}</div>
+                  <div className="card-meta">
+                    {pod.creatorHandle} • {pod.category}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )
       )}
 
       {subTab === "STORIES" && (
