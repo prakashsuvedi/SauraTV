@@ -8,6 +8,8 @@ import android.net.Uri
 import android.view.WindowManager
 import androidx.annotation.OptIn
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -736,15 +738,20 @@ fun VyoraPillarIconStrip(
             }
             Surface(
                 modifier = Modifier
-                    .height(38.dp)
+                    .height(40.dp)
                     .clip(RoundedCornerShape(50))
                     .clickable(onClick = pillar.onClick)
                     .testTag(pillar.tag),
                 shape = RoundedCornerShape(50),
                 color = containerColor,
-                border = if (pillar.selected) null else BorderStroke(
-                    width = 0.75.dp,
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                shadowElevation = if (pillar.selected) 4.dp else 0.dp,
+                border = BorderStroke(
+                    width = if (pillar.selected) 1.dp else 0.75.dp,
+                    color = if (pillar.selected) {
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
+                    }
                 )
             ) {
                 Row(
@@ -1315,12 +1322,13 @@ fun HeroCarouselSection(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 228.dp, max = 252.dp)
+                    .heightIn(min = 240.dp, max = 268.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .clickable { onDetailsClick(ch) }
                     .testTag("hero_slide_${ch.id}"),
                 shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     ChannelMediaArtwork(
@@ -1336,9 +1344,9 @@ fun HeroCarouselSection(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color(0x1407080F),
-                                        Color(0x6E07080F),
-                                        Color(0xF507080F)
+                                        Color(0x1F050814),
+                                        Color(0x78050814),
+                                        Color(0xF5050814)
                                     )
                                 )
                             )
@@ -1378,6 +1386,7 @@ fun HeroCarouselSection(
                             Text(
                                 text = ch.name,
                                 style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = PureWhite,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -1391,7 +1400,7 @@ fun HeroCarouselSection(
                             Text(
                                 text = subline,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = PureWhite.copy(alpha = 0.8f),
+                                color = PureWhite.copy(alpha = 0.84f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1405,7 +1414,7 @@ fun HeroCarouselSection(
                                     onClick = { onWatchClick(ch) },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(46.dp)
+                                        .height(48.dp)
                                         .testTag("hero_watch_button"),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = PureWhite,
@@ -1416,7 +1425,7 @@ fun HeroCarouselSection(
                                     Icon(
                                         imageVector = if (isRestricted) Icons.Default.Lock else Icons.Default.PlayArrow,
                                         contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
@@ -1428,13 +1437,13 @@ fun HeroCarouselSection(
                                 }
                                 Surface(
                                     modifier = Modifier
-                                        .size(46.dp)
+                                        .size(48.dp)
                                         .clip(RoundedCornerShape(14.dp))
                                         .clickable { onFavoriteClick(ch) }
                                         .testTag("hero_favorite_button"),
                                     shape = RoundedCornerShape(14.dp),
-                                    color = Color.White.copy(alpha = 0.14f),
-                                    border = BorderStroke(0.75.dp, PureWhite.copy(alpha = 0.25f))
+                                    color = Color.White.copy(alpha = 0.16f),
+                                    border = BorderStroke(0.75.dp, PureWhite.copy(alpha = 0.28f))
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
@@ -1447,13 +1456,13 @@ fun HeroCarouselSection(
                                 }
                                 Surface(
                                     modifier = Modifier
-                                        .size(46.dp)
+                                        .size(48.dp)
                                         .clip(RoundedCornerShape(14.dp))
                                         .clickable { onDetailsClick(ch) }
                                         .testTag("hero_details_button"),
                                     shape = RoundedCornerShape(14.dp),
-                                    color = Color.White.copy(alpha = 0.14f),
-                                    border = BorderStroke(0.75.dp, PureWhite.copy(alpha = 0.25f))
+                                    color = Color.White.copy(alpha = 0.16f),
+                                    border = BorderStroke(0.75.dp, PureWhite.copy(alpha = 0.28f))
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
@@ -1479,15 +1488,23 @@ fun HeroCarouselSection(
             ) {
                 repeat(items.size) { index ->
                     val selected = pagerState.currentPage == index
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (selected) 22.dp else 6.dp,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "heroDotWidth"
+                    )
+                    val dotColor by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                        animationSpec = tween(durationMillis = 220),
+                        label = "heroDotColor"
+                    )
                     Box(
                         modifier = Modifier
                             .padding(horizontal = 3.dp)
                             .height(5.dp)
-                            .width(if (selected) 20.dp else 6.dp)
+                            .width(dotWidth)
                             .clip(CircleShape)
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                            )
+                            .background(dotColor)
                     )
                 }
             }
@@ -1513,13 +1530,14 @@ fun CinemaWideSliderCard(
 
     Card(
         modifier = modifier
-            .width(244.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .width(248.dp)
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .testTag("wide_slider_card_${ch.id}"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
     ) {
         Column {
             Box(
@@ -2018,13 +2036,14 @@ fun VodPosterCard(
     val primaryGenre = ch.displayGenres.firstOrNull { !it.equals("Movies", true) } ?: ch.category
     Card(
         modifier = modifier
-            .width(142.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .width(146.dp)
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .testTag("vod_card_${ch.id}"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f))
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f))
     ) {
         Column {
             Box(
@@ -2477,13 +2496,14 @@ fun MiniPlayerBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable { onOpenPlayer(channel.id) }
             .testTag("mini_player_bar"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-        tonalElevation = 6.dp
+        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+        tonalElevation = 8.dp,
+        shadowElevation = 10.dp
     ) {
         Row(
             modifier = Modifier

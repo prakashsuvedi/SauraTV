@@ -555,64 +555,69 @@ fun HomeScreen(
                     state.preferences.adFreePassExpiryMs
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 8.dp, top = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        tonalElevation = 2.dp
                     ) {
-                        BrandLogoMark(modifier = Modifier.weight(1f))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onOpenMovieSearch,
+                        Row(
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("home_search_button")
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = "Search Playable Movies",
-                                tint = MaterialTheme.colorScheme.onBackground
-                            )
-                        }
-                        IconButton(
-                            onClick = { showThemePickerSheet = true },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("home_theme_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Palette,
-                                contentDescription = "Switch Theme Palette",
-                                tint = MaterialTheme.colorScheme.onBackground
-                            )
-                        }
-                        IconButton(
-                            onClick = onOpenVerifyAndAdd,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("home_studio_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AdminPanelSettings,
-                                contentDescription = "Creator & Admin Studio",
-                                tint = MaterialTheme.colorScheme.onBackground
-                            )
-                        }
-                        VyoraCastButton(tint = MaterialTheme.colorScheme.onBackground)
-                        IconButton(
-                            onClick = onOpenSettings,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("home_settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = "Settings",
-                                tint = MaterialTheme.colorScheme.onBackground
-                            )
-                        }
+                            BrandLogoMark(modifier = Modifier.weight(1f))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = onOpenMovieSearch,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("home_search_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Search,
+                                        contentDescription = "Search Playable Movies",
+                                        tint = MaterialTheme.colorScheme.onBackground
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showThemePickerSheet = true },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("home_theme_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Palette,
+                                        contentDescription = "Switch Theme Palette",
+                                        tint = MaterialTheme.colorScheme.onBackground
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onOpenVerifyAndAdd,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("home_studio_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AdminPanelSettings,
+                                        contentDescription = "Creator & Admin Studio",
+                                        tint = MaterialTheme.colorScheme.onBackground
+                                    )
+                                }
+                                VyoraCastButton(tint = MaterialTheme.colorScheme.onBackground)
+                                IconButton(
+                                    onClick = onOpenSettings,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("home_settings_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Settings,
+                                        contentDescription = "Settings",
+                                        tint = MaterialTheme.colorScheme.onBackground
+                                    )
+                                }
+                            }
                         }
                     }
                     if (adFreeMinutes > 0) {
@@ -682,12 +687,12 @@ fun HomeScreen(
                             }
                             IconButton(
                                 onClick = { guestBannerDismissed = true },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Dismiss sign-in prompt",
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }

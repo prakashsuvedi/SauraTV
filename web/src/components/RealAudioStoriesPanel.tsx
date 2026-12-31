@@ -349,7 +349,19 @@ export function RealAudioStoriesPanel({
             alignItems: "center",
           }}
         >
-          <div style={{ width: 120, height: 120, borderRadius: 14, overflow: "hidden", flexShrink: 0, background: "var(--surface)" }}>
+          <div
+            style={{
+              width: 124,
+              height: 124,
+              borderRadius: 16,
+              overflow: "hidden",
+              flexShrink: 0,
+              border: "1px solid var(--border-strong)",
+              boxShadow: "var(--shadow-card)",
+              background:
+                "radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--primary) 28%, transparent), var(--surface-elevated))",
+            }}
+          >
             <SmartMediaImage
               src={selectedShow.artworkUrl}
               alt={selectedShow.title}
@@ -394,15 +406,19 @@ export function RealAudioStoriesPanel({
               <div
                 key={ep.id}
                 style={{
-                  background: isLoaded ? "var(--surface-elevated)" : "var(--surface)",
+                  background: isLoaded
+                    ? "linear-gradient(135deg, color-mix(in srgb, var(--primary) 14%, var(--surface-elevated)), var(--surface))"
+                    : "linear-gradient(180deg, color-mix(in srgb, var(--surface-elevated) 35%, var(--surface)), var(--surface))",
                   border: `1px solid ${isLoaded ? "var(--accent)" : "var(--border)"}`,
-                  borderRadius: 14,
+                  boxShadow: isLoaded ? "var(--shadow-card), var(--rim-highlight)" : "var(--rim-highlight)",
+                  borderRadius: 16,
                   padding: "14px 16px",
                   display: "grid",
                   gap: 10,
                   minWidth: 0,
                   maxWidth: "100%",
                   overflow: "hidden",
+                  transition: "border-color 0.18s ease, background 0.18s ease",
                 }}
               >
                 <div

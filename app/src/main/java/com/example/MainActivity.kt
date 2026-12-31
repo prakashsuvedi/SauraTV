@@ -40,10 +40,12 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -395,8 +397,13 @@ private fun VyoraAppShell(
                                 onStopPlayback = { viewModel.stopPlayback() }
                             )
                         }
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        )
                         NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            tonalElevation = 4.dp
                         ) {
                             navItems.forEach { item ->
                                 val selected = currentDestination?.hasRoute(item.route::class) == true
@@ -416,6 +423,11 @@ private fun VyoraAppShell(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                    ),
                                     modifier = Modifier.testTag(item.tag)
                                 )
                             }

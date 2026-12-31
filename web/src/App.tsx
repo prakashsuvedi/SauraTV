@@ -1655,7 +1655,7 @@ export function App() {
             <span className="search-kbd" aria-hidden="true">Ctrl+K</span>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <div className="top-bar-actions">
             <div className="segmented-control" role="group" aria-label="Language filter">
               {(["ALL", "Nepali", "Hindi", "English"] as const).map((lang) => (
                 <button
@@ -1826,6 +1826,22 @@ export function App() {
                     aspectClass="WIDESCREEN_16_9"
                     loading="eager"
                   />
+                  {heroItems.length > 1 && (
+                    <div className="hero-dots-bar" aria-label="Featured slides">
+                      {heroItems.map((slide, idx) => {
+                        const isActive = idx === heroIndex % heroItems.length;
+                        return (
+                          <button
+                            key={slide.id}
+                            type="button"
+                            className={`hero-dot-btn ${isActive ? "active" : ""}`}
+                            onClick={() => setHeroIndex(idx)}
+                            aria-label={`Show featured slide ${idx + 1}: ${slide.name}`}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </section>
             ) : null}
@@ -3265,21 +3281,26 @@ export function App() {
       <nav className="bottom-nav-mobile" aria-label="Mobile navigation">
         {flatNavItems.slice(0, 5).map((nav) => {
           const Icon = nav.icon;
+          const isActive = activeTab === nav.id;
           return (
             <button
               key={nav.id}
               type="button"
               onClick={() => setActiveTab(nav.id)}
               style={{
-                background: "transparent",
-                border: "none",
-                color: activeTab === nav.id ? "var(--accent)" : "var(--text-muted)",
+                background: isActive ? "color-mix(in srgb, var(--primary) 18%, transparent)" : "transparent",
+                border: isActive ? "1px solid var(--border-strong)" : "1px solid transparent",
+                borderRadius: 12,
+                padding: "6px 12px",
+                color: isActive ? "var(--accent)" : "var(--text-muted)",
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
                 gap: 3,
                 fontSize: 11,
+                fontWeight: isActive ? 700 : 600,
                 cursor: "pointer",
+                transition: "all 0.16s ease",
               }}
             >
               <Icon size={18} />
@@ -3533,11 +3554,14 @@ export function App() {
             top: 72,
             right: 24,
             zIndex: 80,
-            background: "var(--surface-elevated)",
+            background: "color-mix(in srgb, var(--surface-elevated) 94%, transparent)",
+            backdropFilter: "blur(16px)",
             border: "1px solid var(--accent)",
+            borderLeft: "4px solid var(--accent)",
+            boxShadow: "var(--shadow-elevated)",
             color: "var(--text)",
             padding: "10px 16px",
-            borderRadius: 12,
+            borderRadius: 14,
             fontSize: 13,
             fontWeight: 600,
           }}
