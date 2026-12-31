@@ -7,9 +7,13 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.OfflineAudioManager
+import com.example.data.OfflineAudioUiState
 import com.example.data.local.PrismDatabase
 import com.example.data.local.UserPreferences
 import com.example.data.local.UserPreferencesRepository
+import com.example.data.model.AudioStoryEpisodeDto
+import com.example.data.model.AudioStoryShowDto
 import com.example.data.model.ChannelEntity
 import com.example.data.model.ChannelWithPrograms
 import com.example.data.model.CinemaIndustryFilter
@@ -413,6 +417,11 @@ class OttViewModel(
     private val selectedStudyGroupIdFlow = MutableStateFlow("room_mit_algorithms")
     private val localStudyNotesFlow = MutableStateFlow<List<StudyGroupNoteDoc>>(emptyList())
     private var sleepTimerJob: Job? = null
+    private val offlineAudioManager = OfflineAudioManager(application)
+    val offlineAudioStates: StateFlow<Map<String, OfflineAudioUiState>> = offlineAudioManager.states
+    private val autoFailedStreamIds = LinkedHashSet<String>()
+    private var autoBackupHopCount: Int = 0
+    private var failoverJob: Job? = null
 
     private val isBootstrappedAdmin: Boolean =
         isDemoMode || FirestoreStreamRepository.isBootstrappedAdmin(currentUserEmail, isEmailVerified)
@@ -1597,21 +1606,9 @@ class OttViewModel(
         )
 
     init {
-        playerManager.onStreamHostUnreachable = { failedChannel ->
-            if (failedChannel.contentType == ContentSourceType.LIVE_TV && !failedChannel.isCloudManaged) {
-                viewModelScope.launch {
-                    val refreshed = repository.findFreshStreamForChannel(failedChannel)
-                    if (refreshed != null) {
-                        val prefs = uiState.value.preferences
-                        playerManager.playChannel(
-                            channel = refreshed,
-                            lowLatency = prefs.lowLatencyModeEnabled,
-                            preferredAudioLang = prefs.preferredAudioLanguage,
-                            isRetryFromSync = true
-                        )
-                    }
-                }
-            }
+        playerManager.onStreamHostUnreachable = null
+        playerManager.onAutoBackupChannelNeeded = { failedChannel, reason ->
+            triggerAutoBackupSwitch(failedChannel, reason)
         }
         playerManager.onMediaEnded = { endedChannel ->
             recordCompletedPlayback(endedChannel.id)
@@ -1619,6 +1616,7 @@ class OttViewModel(
                 sleepTimerEndOfEpisodeFlow.value = false
                 sleepTimerPresetMinutesFlow.value = null
                 playerManager.pausePlayback()
+                playerManager.setPlayerVolume(1.0f)
                 sleepTimerPausedNoticeFlow.value = true
             } else {
                 advanceAudioStoryQueue(endedChannel)
@@ -2503,6 +2501,8 @@ class OttViewModel(
             }
             return
         }
+        autoBackupHopCount = 0
+        autoFailedStreamIds.clear()
         val targetResumeMs = resumePositionMs ?: resumePositionFor(channel.id)
         val monetization = adCoordinator.runtimeState.value
         val adLoadedForGate = monetization.isInterstitialReady || monetization.isRewardedReady
@@ -2679,7 +2679,17 @@ class OttViewModel(
         }
     }
 
+    fun downloadAudioStory(show: AudioStoryShowDto, episode: AudioStoryEpisodeDto) {
+        offlineAudioManager.startDownload(show, episode)
+    }
+
+    fun deleteDownloadedAudioStory(episodeId: String) {
+        offlineAudioManager.deleteDownload(episodeId)
+    }
+
     fun startChannelPlaybackById(channelId: String) {
+        autoBackupHopCount = 0
+        autoFailedStreamIds.clear()
         viewModelScope.launch {
             val resolved = uiState.value.allChannels.firstOrNull { it.channel.id == channelId }?.channel
                 ?: uiState.value.studioStreams.firstOrNull { it.channel.id == channelId }?.channel
@@ -2689,11 +2699,96 @@ class OttViewModel(
         }
     }
 
+    private fun triggerAutoBackupSwitch(failedChannel: ChannelEntity, reason: String): Boolean {
+        if (!playerManager.hasActiveNetwork()) return false
+        if (autoBackupHopCount >= 2) return false
+        if (failedChannel.id in autoFailedStreamIds) return false
+
+        autoFailedStreamIds += failedChannel.id
+        autoBackupHopCount += 1
+
+        failoverJob?.cancel()
+        failoverJob = viewModelScope.launch {
+            val prefs = uiState.value.preferences
+            if (failedChannel.contentType == ContentSourceType.LIVE_TV && !failedChannel.isCloudManaged) {
+                val refreshed = repository.findFreshStreamForChannel(failedChannel)
+                if (refreshed != null && refreshed.streamUrl.isNotBlank() && refreshed.streamUrl != failedChannel.streamUrl) {
+                    val notice = "Auto-switched after $reason: ${refreshed.name}"
+                    filtersState.update { it.copy(syncStatusMessage = notice) }
+                    playerManager.playChannel(
+                        channel = refreshed,
+                        lowLatency = prefs.lowLatencyModeEnabled,
+                        preferredAudioLang = prefs.preferredAudioLanguage,
+                        isRetryFromSync = true,
+                        backupFailoverNotice = notice
+                    )
+                    return@launch
+                }
+            }
+
+            val candidates = uiState.value.allChannels
+                .asSequence()
+                .map { it.channel }
+                .filter { cand ->
+                    cand.id != failedChannel.id &&
+                        cand.id !in autoFailedStreamIds &&
+                        cand.streamUrl.isNotBlank() &&
+                        cand.streamUrl != failedChannel.streamUrl &&
+                        !isChannelRestricted(cand, prefs) &&
+                        cand.contentType == failedChannel.contentType
+                }
+                .sortedWith(
+                    compareByDescending<ChannelEntity> {
+                        it.verificationStatus == VerificationStatus.VERIFIED.name
+                    }.thenByDescending {
+                        it.category.equals(failedChannel.category, ignoreCase = true)
+                    }.thenByDescending {
+                        it.language.equals(failedChannel.language, ignoreCase = true)
+                    }.thenByDescending {
+                        it.countryCode.equals(failedChannel.countryCode, ignoreCase = true)
+                    }.thenBy {
+                        if (it.latencyMs > 0L) it.latencyMs else Long.MAX_VALUE
+                    }
+                )
+                .toList()
+
+            val backup = candidates.firstOrNull()
+            if (backup != null) {
+                val resolvedUrl = offlineAudioManager.resolvePlayableUrl(backup.id, backup.streamUrl)
+                val finalChannel = if (resolvedUrl != backup.streamUrl) backup.copy(streamUrl = resolvedUrl) else backup
+                val notice = "Auto-switched to backup: ${finalChannel.name}"
+                filtersState.update { it.copy(syncStatusMessage = notice) }
+                playerManager.playChannel(
+                    channel = finalChannel,
+                    lowLatency = prefs.lowLatencyModeEnabled,
+                    preferredAudioLang = prefs.preferredAudioLanguage,
+                    isRetryFromSync = true,
+                    backupFailoverNotice = notice
+                )
+            } else {
+                playerManager.reportFailoverExhausted(
+                    failedChannel.id,
+                    "No healthy backup stream found after $reason. Tap Retry or choose another channel."
+                )
+            }
+        }
+        return true
+    }
+
     private fun startChannelPlayback(channel: ChannelEntity, resumePositionMs: Long = 0L) {
+        failoverJob?.cancel()
+        failoverJob = null
         sleepTimerPausedNoticeFlow.value = false
         val prefs = uiState.value.preferences
+        val resolvedUrl = offlineAudioManager.resolvePlayableUrl(channel.id, channel.streamUrl)
+        val playableChannel = if (resolvedUrl != channel.streamUrl) {
+            channel.copy(streamUrl = resolvedUrl)
+        } else {
+            channel
+        }
+        playerManager.setPlayerVolume(1.0f)
         playerManager.playChannel(
-            channel = channel,
+            channel = playableChannel,
             lowLatency = prefs.lowLatencyModeEnabled,
             preferredAudioLang = prefs.preferredAudioLanguage,
             resumePositionMs = resumePositionMs
@@ -3907,11 +4002,13 @@ class OttViewModel(
         sleepTimerEndOfEpisodeFlow.value = false
         sleepTimerPausedNoticeFlow.value = false
         if (minutes <= 0) {
+            playerManager.setPlayerVolume(1.0f)
             sleepTimerPresetMinutesFlow.value = null
             sleepTimerRemainingFlow.value = null
             return
         }
         val targetDurationMs = minutes * 60 * 1000L
+        playerManager.setPlayerVolume(1.0f)
         sleepTimerPresetMinutesFlow.value = minutes
         sleepTimerRemainingFlow.value = targetDurationMs
         sleepTimerJob = viewModelScope.launch {
@@ -3920,6 +4017,10 @@ class OttViewModel(
                 delay(1000L)
                 remaining = (remaining - 1000L).coerceAtLeast(0L)
                 sleepTimerRemainingFlow.value = if (remaining > 0L) remaining else null
+                if (remaining in 1L..10_000L) {
+                    val fadedVol = (remaining.toFloat() / 10_000f).coerceIn(0.05f, 1.0f)
+                    playerManager.setPlayerVolume(fadedVol)
+                }
             }
             val currentPlayback = playerManager.state.value
             val currentChannel = currentPlayback.activeChannel
@@ -3932,6 +4033,7 @@ class OttViewModel(
                 }
             }
             playerManager.pausePlayback()
+            playerManager.setPlayerVolume(1.0f)
             sleepTimerRemainingFlow.value = null
             sleepTimerPresetMinutesFlow.value = null
             sleepTimerPausedNoticeFlow.value = true
@@ -3940,6 +4042,7 @@ class OttViewModel(
 
     fun setSleepTimerEndOfEpisode(enabled: Boolean) {
         sleepTimerJob?.cancel()
+        playerManager.setPlayerVolume(1.0f)
         sleepTimerRemainingFlow.value = null
         sleepTimerPresetMinutesFlow.value = null
         sleepTimerPausedNoticeFlow.value = false
@@ -3985,15 +4088,19 @@ class OttViewModel(
     fun seekToLiveEdge() = playerManager.seekToLiveEdge()
     fun togglePlayPause() {
         sleepTimerPausedNoticeFlow.value = false
+        playerManager.setPlayerVolume(1.0f)
         playerManager.togglePlayPause()
     }
     fun pausePlayback() = playerManager.pausePlayback()
     fun stopPlayback() {
+        failoverJob?.cancel()
+        failoverJob = null
         sleepTimerJob?.cancel()
         sleepTimerRemainingFlow.value = null
         sleepTimerPresetMinutesFlow.value = null
         sleepTimerEndOfEpisodeFlow.value = false
         sleepTimerPausedNoticeFlow.value = false
+        playerManager.setPlayerVolume(1.0f)
         playerManager.stopPlayback()
     }
 

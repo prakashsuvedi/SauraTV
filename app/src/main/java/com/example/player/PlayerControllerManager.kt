@@ -82,6 +82,7 @@ data class PlaybackUiState(
     val subtitlesDisabled: Boolean = true,
     val errorMessage: String? = null,
     val usingBackupStream: Boolean = false,
+    val backupFailoverNotice: String? = null,
     val playbackSpeed: Float = 1.0f,
     val audioOnlyMode: Boolean = false,
     val dataSaverEnabled: Boolean = false,
@@ -137,7 +138,10 @@ class PlayerControllerManager(context: Context) {
     private var currentLoadedStreamUrl: String? = null
     private val triedStreamUrlsForChannel = LinkedHashSet<String>()
     private val telemetryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var speedSamplerJob: Job? = null
+    private var bufferingWatchdogJob: Job? = null
+    private var hasPlaybackStartedOnceForItem: Boolean = false
 
     private val analyticsListener = object : AnalyticsListener {
         override fun onBandwidthEstimate(
@@ -153,6 +157,7 @@ class PlayerControllerManager(context: Context) {
     }
 
     var onStreamHostUnreachable: ((ChannelEntity) -> Unit)? = null
+    var onAutoBackupChannelNeeded: ((ChannelEntity, String) -> Boolean)? = null
     var onMediaEnded: ((ChannelEntity) -> Unit)? = null
     var onSkipToNext: (() -> Unit)? = null
     var onSkipToPrevious: (() -> Unit)? = null
@@ -181,19 +186,36 @@ class PlayerControllerManager(context: Context) {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             val buffering = playbackState == Player.STATE_BUFFERING
-            if (playbackState == Player.STATE_READY && pendingResumePositionMs > 0L) {
-                val player = _state.value.player
-                if (player != null && player.isCurrentMediaItemSeekable) {
-                    val safeDuration = player.duration.takeIf { it > 0L }
-                    val target = if (safeDuration != null) {
-                        pendingResumePositionMs.coerceIn(0L, (safeDuration - 3_000L).coerceAtLeast(0L))
-                    } else {
-                        pendingResumePositionMs
+            if (playbackState == Player.STATE_READY) {
+                hasPlaybackStartedOnceForItem = true
+                bufferingWatchdogJob?.cancel()
+                bufferingWatchdogJob = null
+                if (pendingResumePositionMs > 0L) {
+                    val player = _state.value.player
+                    if (player != null && player.isCurrentMediaItemSeekable) {
+                        val safeDuration = player.duration.takeIf { it > 0L }
+                        val target = if (safeDuration != null) {
+                            pendingResumePositionMs.coerceIn(0L, (safeDuration - 3_000L).coerceAtLeast(0L))
+                        } else {
+                            pendingResumePositionMs
+                        }
+                        player.seekTo(target)
                     }
-                    player.seekTo(target)
+                    pendingResumePositionMs = 0L
                 }
-                pendingResumePositionMs = 0L
+            } else if (playbackState == Player.STATE_BUFFERING) {
+                val activeUrl = currentLoadedStreamUrl ?: _state.value.activeChannel?.streamUrl.orEmpty()
+                val activeCh = _state.value.activeChannel
+                if (!isLocalFileUri(activeUrl) &&
+                    (activeCh == null || !StreamUrlUtils.isWebEmbedStream(activeUrl, activeCh.contentType))
+                ) {
+                    startBufferingWatchdog()
+                }
+            } else {
+                bufferingWatchdogJob?.cancel()
+                bufferingWatchdogJob = null
             }
+
             if (playbackState == Player.STATE_ENDED) {
                 _state.value.activeChannel?.let { endedChannel ->
                     onMediaEnded?.invoke(endedChannel)
@@ -221,6 +243,8 @@ class PlayerControllerManager(context: Context) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            bufferingWatchdogJob?.cancel()
+            bufferingWatchdogJob = null
             val player = _state.value.player ?: return
             if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                 player.seekToDefaultPosition()
@@ -228,8 +252,11 @@ class PlayerControllerManager(context: Context) {
                 return
             }
 
+            val currentChannel = _state.value.activeChannel
+            val activeUrl = currentLoadedStreamUrl ?: currentChannel?.streamUrl.orEmpty()
+            val isLocalFile = isLocalFileUri(activeUrl)
             val unknownHost = isUnknownHostError(error)
-            if (!hasActiveNetwork() || (unknownHost && !hasValidatedNetwork())) {
+            if (!isLocalFile && (!hasActiveNetwork() || (unknownHost && !hasValidatedNetwork()))) {
                 _state.update {
                     it.copy(
                         isBuffering = false,
@@ -241,9 +268,7 @@ class PlayerControllerManager(context: Context) {
                 return
             }
 
-            val currentChannel = _state.value.activeChannel
-            if (currentChannel != null) {
-                val activeUrl = currentLoadedStreamUrl ?: currentChannel.streamUrl
+            if (currentChannel != null && !isLocalFile) {
                 val nextMirror = LyngsatStreamFallbackResolver.candidateMirrorsFor(
                     channelName = currentChannel.name,
                     primaryUrl = activeUrl,
@@ -251,7 +276,14 @@ class PlayerControllerManager(context: Context) {
                 ).firstOrNull { candidate -> candidate !in triedStreamUrlsForChannel }
 
                 if (nextMirror != null) {
-                    _state.update { it.copy(usingBackupStream = true, errorMessage = null, isBuffering = true) }
+                    _state.update {
+                        it.copy(
+                            usingBackupStream = true,
+                            backupFailoverNotice = "Stream error — switched to backup mirror",
+                            errorMessage = null,
+                            isBuffering = true
+                        )
+                    }
                     loadStream(
                         player = player,
                         channel = currentChannel,
@@ -263,12 +295,20 @@ class PlayerControllerManager(context: Context) {
                 }
             }
 
-            if (currentChannel != null &&
-                isHostOrNetworkError(error) &&
-                retriedRefreshForChannelId != currentChannel.id
-            ) {
-                retriedRefreshForChannelId = currentChannel.id
-                onStreamHostUnreachable?.invoke(currentChannel)
+            if (currentChannel != null && !isLocalFile) {
+                if (isHostOrNetworkError(error) && retriedRefreshForChannelId != currentChannel.id) {
+                    retriedRefreshForChannelId = currentChannel.id
+                    onStreamHostUnreachable?.invoke(currentChannel)
+                }
+                if (onAutoBackupChannelNeeded?.invoke(currentChannel, "playback error") == true) {
+                    _state.update {
+                        it.copy(
+                            isBuffering = true,
+                            errorMessage = null
+                        )
+                    }
+                    return
+                }
             }
 
             val friendlyError = if (isHostOrNetworkError(error)) {
@@ -282,6 +322,76 @@ class PlayerControllerManager(context: Context) {
                     isBuffering = false,
                     isPlaying = false,
                     errorMessage = friendlyError
+                )
+            }
+        }
+    }
+
+    private fun isLocalFileUri(url: String): Boolean {
+        return url.startsWith("file://", ignoreCase = true) || url.startsWith("/")
+    }
+
+    private fun startBufferingWatchdog() {
+        bufferingWatchdogJob?.cancel()
+        val timeoutMs = if (hasPlaybackStartedOnceForItem) 15_000L else 12_000L
+        bufferingWatchdogJob = mainScope.launch {
+            delay(timeoutMs)
+            val snap = _state.value
+            val currentChannel = snap.activeChannel ?: return@launch
+            val player = snap.player ?: return@launch
+            if (player.playbackState != Player.STATE_BUFFERING || !player.playWhenReady) return@launch
+            val activeUrl = currentLoadedStreamUrl ?: currentChannel.streamUrl
+            if (isLocalFileUri(activeUrl)) return@launch
+
+            val nextMirror = LyngsatStreamFallbackResolver.candidateMirrorsFor(
+                channelName = currentChannel.name,
+                primaryUrl = activeUrl,
+                backupUrl = currentChannel.backupStreamUrl
+            ).firstOrNull { candidate -> candidate !in triedStreamUrlsForChannel }
+
+            if (nextMirror != null) {
+                _state.update {
+                    it.copy(
+                        usingBackupStream = true,
+                        backupFailoverNotice = "Stream stalled — switched to backup mirror",
+                        errorMessage = null,
+                        isBuffering = true
+                    )
+                }
+                loadStream(
+                    player = player,
+                    channel = currentChannel,
+                    streamUrl = nextMirror,
+                    lowLatency = pendingLowLatency,
+                    preferredAudioLang = pendingPreferredLang
+                )
+                return@launch
+            }
+
+            if (hasActiveNetwork()) {
+                val handled = onAutoBackupChannelNeeded?.invoke(currentChannel, "buffering stall timeout") == true
+                if (!handled) {
+                    _state.update {
+                        it.copy(
+                            isBuffering = false,
+                            isPlaying = false,
+                            errorMessage = "Stream stalled on buffering. Tap Retry or pick another channel."
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun reportFailoverExhausted(channelId: String, message: String) {
+        if (_state.value.activeChannel?.id == channelId) {
+            bufferingWatchdogJob?.cancel()
+            bufferingWatchdogJob = null
+            _state.update {
+                it.copy(
+                    isBuffering = false,
+                    isPlaying = false,
+                    errorMessage = message
                 )
             }
         }
@@ -418,6 +528,8 @@ class PlayerControllerManager(context: Context) {
     }
 
     fun disconnect() {
+        bufferingWatchdogJob?.cancel()
+        bufferingWatchdogJob = null
         speedSamplerJob?.cancel()
         speedSamplerJob = null
         if (isNetworkMonitoring) {
@@ -443,7 +555,8 @@ class PlayerControllerManager(context: Context) {
         lowLatency: Boolean = true,
         preferredAudioLang: String = "auto",
         isRetryFromSync: Boolean = false,
-        resumePositionMs: Long = 0L
+        resumePositionMs: Long = 0L,
+        backupFailoverNotice: String? = null
     ) {
         pendingLowLatency = lowLatency
         pendingPreferredLang = preferredAudioLang
@@ -459,7 +572,8 @@ class PlayerControllerManager(context: Context) {
             triedStreamUrlsForChannel.clear()
         }
 
-        if (!hasActiveNetwork()) {
+        val isLocalFile = isLocalFileUri(channel.streamUrl)
+        if (!isLocalFile && !hasActiveNetwork()) {
             _state.value.player?.stop()
             _state.update {
                 it.copy(
@@ -467,6 +581,7 @@ class PlayerControllerManager(context: Context) {
                     isPlaying = false,
                     isBuffering = false,
                     isOffline = true,
+                    backupFailoverNotice = null,
                     errorMessage = "No internet connection. Reconnect to Wi-Fi or mobile data and tap Retry."
                 )
             }
@@ -489,6 +604,7 @@ class PlayerControllerManager(context: Context) {
                     subtitleTracks = emptyList(),
                     errorMessage = null,
                     usingBackupStream = false,
+                    backupFailoverNotice = null,
                     measuredBytesPerSec = 0L,
                     streamBandwidthBps = 0L
                 )
@@ -504,7 +620,9 @@ class PlayerControllerManager(context: Context) {
                 it.copy(
                     activeChannel = channel,
                     errorMessage = null,
-                    isOffline = false,
+                    isOffline = !isLocalFile && !hasActiveNetwork(),
+                    usingBackupStream = isRetryFromSync,
+                    backupFailoverNotice = if (isRetryFromSync) backupFailoverNotice else null,
                     videoSize = VideoSize.UNKNOWN,
                     audioTracks = emptyList(),
                     subtitleTracks = emptyList(),
@@ -518,8 +636,9 @@ class PlayerControllerManager(context: Context) {
             it.copy(
                 activeChannel = channel,
                 errorMessage = null,
-                isOffline = false,
+                isOffline = !isLocalFile && !hasActiveNetwork(),
                 usingBackupStream = isRetryFromSync,
+                backupFailoverNotice = if (isRetryFromSync) backupFailoverNotice else null,
                 videoSize = VideoSize.UNKNOWN,
                 audioTracks = emptyList(),
                 subtitleTracks = emptyList(),
@@ -536,7 +655,8 @@ class PlayerControllerManager(context: Context) {
         lowLatency: Boolean,
         preferredAudioLang: String
     ) {
-        if (!hasActiveNetwork()) {
+        val isLocalFile = isLocalFileUri(streamUrl)
+        if (!isLocalFile && !hasActiveNetwork()) {
             player.stop()
             _state.update {
                 it.copy(
@@ -549,8 +669,12 @@ class PlayerControllerManager(context: Context) {
             return
         }
 
+        hasPlaybackStartedOnceForItem = false
+        bufferingWatchdogJob?.cancel()
+        bufferingWatchdogJob = null
         currentLoadedStreamUrl = streamUrl
         triedStreamUrlsForChannel += streamUrl
+        player.volume = 1.0f
         if (channel.contentType == ContentSourceType.LIVE_TV ||
             channel.contentType == ContentSourceType.RADIO_FM
         ) {
@@ -733,16 +857,23 @@ class PlayerControllerManager(context: Context) {
         player.play()
     }
 
+    fun setPlayerVolume(volume: Float) {
+        _state.value.player?.volume = volume.coerceIn(0f, 1f)
+    }
+
     fun togglePlayPause() {
         val player = _state.value.player ?: return
         if (player.isPlaying) {
             player.pause()
         } else {
+            player.volume = 1.0f
             player.play()
         }
     }
 
     fun pausePlayback() {
+        bufferingWatchdogJob?.cancel()
+        bufferingWatchdogJob = null
         _state.value.player?.let { player ->
             if (player.isPlaying) {
                 player.pause()
@@ -754,9 +885,19 @@ class PlayerControllerManager(context: Context) {
     }
 
     fun stopPlayback() {
+        bufferingWatchdogJob?.cancel()
+        bufferingWatchdogJob = null
+        _state.value.player?.volume = 1.0f
         _state.value.player?.stop()
         _state.value.player?.clearMediaItems()
-        _state.update { it.copy(activeChannel = null, isPlaying = false, isBuffering = false) }
+        _state.update {
+            it.copy(
+                activeChannel = null,
+                isPlaying = false,
+                isBuffering = false,
+                backupFailoverNotice = null
+            )
+        }
     }
 
     private fun parseTracks(tracks: Tracks) {

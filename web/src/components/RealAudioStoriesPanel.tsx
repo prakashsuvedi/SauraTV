@@ -1,6 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Headphones, Pause, Play, RotateCcw, RotateCw, Sparkles, Volume2 } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  Headphones,
+  Loader2,
+  Moon,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  Sparkles,
+  Trash2,
+  Volume2,
+} from "lucide-react";
 import type { CatalogItem } from "../types";
+import { formatOfflineBytes, type OfflineAudioEntry } from "../services/offlineAudio";
 import { FlagBadge } from "./FlagBadge";
 import { SmartMediaImage } from "./SmartMediaImage";
 
@@ -48,6 +63,15 @@ interface RealAudioStoriesPanelProps {
   audioCurrentSec?: number;
   audioDurationSec?: number;
   audioProgress?: Record<string, AudioProgressEntry>;
+  offlineAudioMap?: Record<string, OfflineAudioEntry>;
+  downloadingAudioMap?: Record<string, number>;
+  sleepPresetMin?: number | null;
+  sleepEndOfEpisode?: boolean;
+  sleepRemainingSec?: number | null;
+  onSetSleepTimerMinutes?: (minutes: number) => void;
+  onSetSleepTimerEndOfEpisode?: (enabled: boolean) => void;
+  onDownloadOfflineEpisode?: (show: RealAudioStoryShow, ep: RealAudioStoryEpisode) => void;
+  onDeleteOfflineEpisode?: (episodeId: string, audioUrl: string) => void;
   onPlayAudio: (item: CatalogItem) => void;
   onPlayAudioWithQueue?: (item: CatalogItem, queue: CatalogItem[]) => void;
   onToggleAudioPlayPause?: () => void;
@@ -166,6 +190,15 @@ export function RealAudioStoriesPanel({
   audioCurrentSec = 0,
   audioDurationSec = 0,
   audioProgress = {},
+  offlineAudioMap = {},
+  downloadingAudioMap = {},
+  sleepPresetMin = null,
+  sleepEndOfEpisode = false,
+  sleepRemainingSec = null,
+  onSetSleepTimerMinutes,
+  onSetSleepTimerEndOfEpisode,
+  onDownloadOfflineEpisode,
+  onDeleteOfflineEpisode,
   onPlayAudio,
   onPlayAudioWithQueue,
   onToggleAudioPlayPause,
@@ -175,6 +208,7 @@ export function RealAudioStoriesPanel({
   const [loading, setLoading] = useState(true);
   const [langFilter, setLangFilter] = useState<"ALL" | RealAudioLanguage>("ALL");
   const [genreFilter, setGenreFilter] = useState<string>("ALL");
+  const [offlineOnlyFilter, setOfflineOnlyFilter] = useState(false);
   const [selectedShowId, setSelectedShowId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -208,6 +242,9 @@ export function RealAudioStoriesPanel({
     };
   }, []);
 
+  const offlineEntries = useMemo(() => Object.values(offlineAudioMap), [offlineAudioMap]);
+  const offlineCount = offlineEntries.length;
+
   const languageCounts = useMemo(() => {
     const map: Record<string, number> = { ALL: shows.length };
     for (const s of shows) {
@@ -227,9 +264,13 @@ export function RealAudioStoriesPanel({
   }, [showsForLanguage]);
 
   const filteredShows = useMemo(() => {
-    if (genreFilter === "ALL") return showsForLanguage;
-    return showsForLanguage.filter((s) => s.genre === genreFilter);
-  }, [showsForLanguage, genreFilter]);
+    const byGenre =
+      genreFilter === "ALL"
+        ? showsForLanguage
+        : showsForLanguage.filter((s) => s.genre === genreFilter);
+    if (!offlineOnlyFilter) return byGenre;
+    return byGenre.filter((s) => s.episodes.some((ep) => Boolean(offlineAudioMap[ep.id])));
+  }, [showsForLanguage, genreFilter, offlineOnlyFilter, offlineAudioMap]);
 
   const selectedShow = useMemo(
     () => shows.find((s) => s.id === selectedShowId) || null,
@@ -256,64 +297,131 @@ export function RealAudioStoriesPanel({
   const nowPlayingBanner = activeAudio ? (
     <div
       style={{
-        background: "linear-gradient(135deg, color-mix(in srgb, var(--primary) 16%, var(--surface-elevated)), var(--surface))",
+        background:
+          "linear-gradient(135deg, color-mix(in srgb, var(--primary) 16%, var(--surface-elevated)), var(--surface))",
         border: "1px solid var(--accent)",
-        borderRadius: 14,
+        borderRadius: 16,
         padding: "12px 16px",
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        gap: 12,
-        flexWrap: "wrap",
+        display: "grid",
+        gap: 10,
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: "1 1 240px" }}>
-        <Volume2 size={18} color="var(--accent)" style={{ flexShrink: 0 }} />
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 11, fontWeight: 800, color: "var(--accent)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-            {isAudioPlaying ? "Now Playing Story" : "Paused Story"}
-          </div>
-          <div style={{ fontWeight: 700, fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {activeAudio.name}
-          </div>
-          {audioDurationSec > 0 && (
-            <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
-              {formatClock(audioCurrentSec)} / {formatClock(audioDurationSec)}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 12,
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: "1 1 240px" }}>
+          <Volume2 size={18} color="var(--accent)" style={{ flexShrink: 0 }} />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 11, fontWeight: 800, color: "var(--accent)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+              {isAudioPlaying ? "Now Playing Story" : "Paused Story"}
+              {offlineAudioMap[activeAudio.id] ? " • Offline Ready" : ""}
             </div>
+            <div style={{ fontWeight: 700, fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {activeAudio.name}
+            </div>
+            {audioDurationSec > 0 && (
+              <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
+                {formatClock(audioCurrentSec)} / {formatClock(audioDurationSec)}
+              </div>
+            )}
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          {onSeekAudioRelative && (
+            <button
+              type="button"
+              className="pill-btn compact"
+              onClick={() => onSeekAudioRelative(-15)}
+              title="Rewind 15 seconds"
+            >
+              <RotateCcw size={13} /> 15s
+            </button>
+          )}
+          <button
+            type="button"
+            className="pill-btn primary"
+            onClick={() => onToggleAudioPlayPause?.()}
+            data-testid="story-section-pause-resume"
+          >
+            {isAudioPlaying ? <Pause size={14} /> : <Play size={14} />}
+            {isAudioPlaying ? "Pause" : "Resume"}
+          </button>
+          {onSeekAudioRelative && (
+            <button
+              type="button"
+              className="pill-btn compact"
+              onClick={() => onSeekAudioRelative(30)}
+              title="Forward 30 seconds"
+            >
+              <RotateCw size={13} /> 30s
+            </button>
           )}
         </div>
       </div>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        {onSeekAudioRelative && (
-          <button
-            type="button"
-            className="pill-btn compact"
-            onClick={() => onSeekAudioRelative(-15)}
-            title="Rewind 15 seconds"
-          >
-            <RotateCcw size={13} /> 15s
-          </button>
-        )}
-        <button
-          type="button"
-          className="pill-btn primary"
-          onClick={() => onToggleAudioPlayPause?.()}
-          data-testid="story-section-pause-resume"
+
+      {onSetSleepTimerMinutes && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+            paddingTop: 8,
+            borderTop: "1px solid var(--border)",
+          }}
         >
-          {isAudioPlaying ? <Pause size={14} /> : <Play size={14} />}
-          {isAudioPlaying ? "Pause" : "Resume"}
-        </button>
-        {onSeekAudioRelative && (
-          <button
-            type="button"
-            className="pill-btn compact"
-            onClick={() => onSeekAudioRelative(30)}
-            title="Forward 30 seconds"
-          >
-            <RotateCw size={13} /> 30s
-          </button>
-        )}
-      </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-muted)", fontWeight: 600 }}>
+            <Moon size={13} color="var(--accent)" />
+            <span>
+              {sleepRemainingSec !== null && sleepRemainingSec > 0
+                ? `Fade-out pause in ${formatClock(sleepRemainingSec)}`
+                : sleepEndOfEpisode
+                ? "Auto-pause at end of episode"
+                : "Sleep Timer (with 8s fade-out)"}
+            </span>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            {[15, 30, 60].map((min) => (
+              <button
+                key={min}
+                type="button"
+                className={`pill-btn compact ${sleepPresetMin === min ? "primary" : ""}`}
+                onClick={() => onSetSleepTimerMinutes(sleepPresetMin === min ? 0 : min)}
+              >
+                {min}m
+              </button>
+            ))}
+            {onSetSleepTimerEndOfEpisode && (
+              <button
+                type="button"
+                className={`pill-btn compact ${sleepEndOfEpisode ? "primary" : ""}`}
+                onClick={() => onSetSleepTimerEndOfEpisode(!sleepEndOfEpisode)}
+              >
+                End of Ep
+              </button>
+            )}
+            {(sleepPresetMin !== null || sleepEndOfEpisode) && (
+              <button
+                type="button"
+                className="pill-btn compact"
+                onClick={() => {
+                  onSetSleepTimerMinutes(0);
+                  onSetSleepTimerEndOfEpisode?.(false);
+                }}
+              >
+                Off
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   ) : null;
 
@@ -402,6 +510,10 @@ export function RealAudioStoriesPanel({
               hasResume && prog.durSec > 0
                 ? Math.min(100, Math.round((prog.posSec / prog.durSec) * 100))
                 : 0;
+            const offlineSaved = offlineAudioMap[ep.id];
+            const downloadPct = downloadingAudioMap[ep.id];
+            const isDownloading = typeof downloadPct === "number";
+
             return (
               <div
                 key={ep.id}
@@ -449,6 +561,20 @@ export function RealAudioStoriesPanel({
                       <span>
                         {ep.durationLabel} &bull; {new Date(ep.publishedAtIso).toLocaleDateString()}
                       </span>
+                      {offlineSaved && (
+                        <span
+                          style={{
+                            color: "#22C58B",
+                            fontWeight: 700,
+                            background: "rgba(34, 197, 139, 0.14)",
+                            padding: "2px 7px",
+                            borderRadius: 999,
+                            fontSize: 11,
+                          }}
+                        >
+                          Offline • {formatOfflineBytes(offlineSaved.bytes)}
+                        </span>
+                      )}
                       {isLoaded && (
                         <span
                           style={{
@@ -495,26 +621,59 @@ export function RealAudioStoriesPanel({
                       </div>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    className={`pill-btn ${isLoaded || hasResume ? "primary" : ""}`}
-                    onClick={() => {
-                      if (isLoaded && onToggleAudioPlayPause) {
-                        onToggleAudioPlayPause();
-                      } else {
-                        playEpisodeFromShow(selectedShow, epIndex);
-                      }
-                    }}
-                  >
-                    {isActivelyPlaying ? <Pause size={14} /> : <Play size={14} />}{" "}
-                    {isActivelyPlaying
-                      ? "Pause"
-                      : isLoaded
-                      ? "Resume"
-                      : hasResume
-                      ? `Resume ${formatClock(prog.posSec)}`
-                      : "Listen"}
-                  </button>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    {onDownloadOfflineEpisode && (
+                      offlineSaved ? (
+                        <button
+                          type="button"
+                          className="pill-btn compact"
+                          title="Remove offline download"
+                          onClick={() => onDeleteOfflineEpisode?.(ep.id, ep.audioUrl)}
+                          style={{ color: "#22C58B", borderColor: "rgba(34, 197, 139, 0.45)" }}
+                        >
+                          <CheckCircle2 size={13} /> Saved <Trash2 size={12} style={{ opacity: 0.7 }} />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="pill-btn compact"
+                          disabled={isDownloading}
+                          title="Save episode for offline listening"
+                          onClick={() => onDownloadOfflineEpisode(selectedShow, ep)}
+                        >
+                          {isDownloading ? (
+                            <>
+                              <Loader2 size={13} /> {downloadPct}%
+                            </>
+                          ) : (
+                            <>
+                              <Download size={13} /> Save Offline
+                            </>
+                          )}
+                        </button>
+                      )
+                    )}
+                    <button
+                      type="button"
+                      className={`pill-btn ${isLoaded || hasResume ? "primary" : ""}`}
+                      onClick={() => {
+                        if (isLoaded && onToggleAudioPlayPause) {
+                          onToggleAudioPlayPause();
+                        } else {
+                          playEpisodeFromShow(selectedShow, epIndex);
+                        }
+                      }}
+                    >
+                      {isActivelyPlaying ? <Pause size={14} /> : <Play size={14} />}{" "}
+                      {isActivelyPlaying
+                        ? "Pause"
+                        : isLoaded
+                        ? "Resume"
+                        : hasResume
+                        ? `Resume ${formatClock(prog.posSec)}`
+                        : "Listen"}
+                    </button>
+                  </div>
                 </div>
                 {hasResume && pct > 0 && (
                   <div
@@ -563,17 +722,25 @@ export function RealAudioStoriesPanel({
           <Headphones size={16} color="var(--accent)" />
           <span>
             <strong>{shows.length} real human-narrated story shows</strong> ({totalEpisodes} long
-            episodes — up to 2+ hours) with exact timestamp resume &amp; auto-next.
+            episodes — up to 2+ hours) with offline downloads, exact resume &amp; sleep fade-out.
           </span>
         </div>
         <span className="badge verified">
-          <Sparkles size={11} /> Mystery • Horror • LibriVox • Kids
+          <Sparkles size={11} /> Mystery &bull; Horror &bull; Offline &bull; Kids
         </span>
       </div>
 
       {nowPlayingBanner}
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <button
+          type="button"
+          className={`pill-btn compact ${offlineOnlyFilter ? "primary" : ""}`}
+          onClick={() => setOfflineOnlyFilter((v) => !v)}
+        >
+          <Download size={12} /> Saved Offline ({offlineCount})
+        </button>
+        <span style={{ width: 1, height: 20, background: "var(--border)", margin: "0 2px" }} />
         {LANGUAGE_FILTERS.map((lang) => {
           const count = languageCounts[lang.id] ?? 0;
           if (lang.id !== "ALL" && count === 0) return null;
@@ -610,61 +777,171 @@ export function RealAudioStoriesPanel({
         })}
       </div>
 
-      <div className="media-grid square-grid" key={`story-grid-${langFilter}-${genreFilter}`}>
-        {filteredShows.map((show) => {
-          const inProgressCount = show.episodes.filter((ep) => {
-            const p = audioProgress[ep.id];
-            return Boolean(p) && p.posSec >= 10 && (p.durSec <= 0 || p.posSec < p.durSec - 15);
-          }).length;
-          const isActiveShow = Boolean(
-            activeAudio && show.episodes.some((ep) => ep.id === activeAudio.id)
-          );
-          return (
-            <div
-              key={`${langFilter}-${genreFilter}-${show.id}`}
-              className="media-card"
-              onClick={() => setSelectedShowId(show.id)}
-              style={{ borderColor: isActiveShow ? "var(--accent)" : undefined }}
-            >
-              <div className="thumb-wrap ratio-square">
-                <SmartMediaImage
-                  key={`${show.id}-${show.artworkUrl}`}
-                  src={show.artworkUrl}
-                  alt={show.title}
-                  category={show.genre}
-                  aspectClass="SQUARE_1_1"
-                />
-                <div className="thumb-vignette" />
-                <span className="card-micro-badge verified">
-                  {isActiveShow
-                    ? isAudioPlaying
-                      ? "Playing"
-                      : "Paused"
-                    : inProgressCount > 0
-                    ? `${inProgressCount} Resuming`
-                    : show.episodes[0]?.durationLabel || `${show.episodes.length} EP`}
-                </span>
-              </div>
-              <div className="card-body">
-                <div className="card-title">{show.title}</div>
-                <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                  <FlagBadge
-                    code={show.countryCode}
-                    countryName={LANGUAGE_META[show.language]?.label || show.language}
-                    size={12}
+      {offlineOnlyFilter && offlineEntries.length > 0 && (
+        <div style={{ display: "grid", gap: 8 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: "var(--accent)" }}>
+            Downloaded Episodes Ready Offline ({offlineEntries.length})
+          </div>
+          <div style={{ display: "grid", gap: 8 }}>
+            {offlineEntries.map((entry) => {
+              const matchedShow = shows.find((s) => s.id === entry.showId);
+              const matchedIndex = matchedShow?.episodes.findIndex((e) => e.id === entry.episodeId) ?? -1;
+              const isLoaded = activeAudio?.id === entry.episodeId;
+              const isActivelyPlaying = isLoaded && isAudioPlaying;
+              return (
+                <div
+                  key={`offline_${entry.episodeId}`}
+                  className="glass-panel"
+                  style={{
+                    padding: "10px 14px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+                    <div style={{ fontWeight: 700, fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {entry.title}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                      {entry.showTitle} &bull; {entry.durationLabel} &bull; {formatOfflineBytes(entry.bytes)}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <button
+                      type="button"
+                      className="pill-btn compact"
+                      onClick={() => onDeleteOfflineEpisode?.(entry.episodeId, entry.audioUrl)}
+                      title="Delete offline copy"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="pill-btn compact primary"
+                      onClick={() => {
+                        if (isLoaded && onToggleAudioPlayPause) {
+                          onToggleAudioPlayPause();
+                        } else if (matchedShow && matchedIndex >= 0) {
+                          playEpisodeFromShow(matchedShow, matchedIndex);
+                        } else {
+                          onPlayAudio({
+                            id: entry.episodeId,
+                            name: `${entry.title} — ${entry.showTitle}`,
+                            countryCode: "in",
+                            countryName: "Offline",
+                            flagEmoji: "🎧",
+                            category: entry.genre,
+                            streamUrl: entry.audioUrl,
+                            logoUrl: entry.artworkUrl,
+                            posterUrl: entry.artworkUrl,
+                            language: entry.language,
+                            audioLanguages: entry.language,
+                            maturityRating: "PG",
+                            isFeatured: false,
+                            sourceOrigin: entry.author,
+                            sourceType: "PODCAST",
+                            durationLabel: entry.durationLabel,
+                            creatorHandle: entry.author,
+                            description: "",
+                            qualityLabel: "OFFLINE",
+                            ratingScore: 4.8,
+                            releaseYear: 2026,
+                            genresCsv: entry.genre,
+                            hasCaptions: false,
+                            probeSummary: "Saved Offline",
+                            reviewCount: 0,
+                            curatedRank: 1,
+                            acclaimBadge: "Offline",
+                            verificationStatus: "VERIFIED",
+                            healthStatus: "PASS",
+                            regionPillar: "GLOBAL",
+                          });
+                        }
+                      }}
+                    >
+                      {isActivelyPlaying ? <Pause size={13} /> : <Play size={13} />}
+                      {isActivelyPlaying ? "Pause" : isLoaded ? "Resume" : "Play Offline"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {filteredShows.length === 0 ? (
+        <div
+          className="glass-panel"
+          style={{ padding: 28, textAlign: "center", color: "var(--text-muted)", fontSize: 13.5 }}
+        >
+          {offlineOnlyFilter
+            ? "No offline episodes saved yet. Open any story show and tap Save Offline on an episode to listen without internet."
+            : "No matching story shows found for this filter."}
+        </div>
+      ) : (
+        <div className="media-grid square-grid" key={`story-grid-${langFilter}-${genreFilter}-${offlineOnlyFilter}`}>
+          {filteredShows.map((show) => {
+            const inProgressCount = show.episodes.filter((ep) => {
+              const p = audioProgress[ep.id];
+              return Boolean(p) && p.posSec >= 10 && (p.durSec <= 0 || p.posSec < p.durSec - 15);
+            }).length;
+            const savedShowCount = show.episodes.filter((ep) => Boolean(offlineAudioMap[ep.id])).length;
+            const isActiveShow = Boolean(
+              activeAudio && show.episodes.some((ep) => ep.id === activeAudio.id)
+            );
+            return (
+              <div
+                key={`${langFilter}-${genreFilter}-${show.id}`}
+                className="media-card"
+                onClick={() => setSelectedShowId(show.id)}
+                style={{ borderColor: isActiveShow ? "var(--accent)" : undefined }}
+              >
+                <div className="thumb-wrap ratio-square">
+                  <SmartMediaImage
+                    key={`${show.id}-${show.artworkUrl}`}
+                    src={show.artworkUrl}
+                    alt={show.title}
+                    category={show.genre}
+                    aspectClass="SQUARE_1_1"
                   />
-                  <span>
-                    {show.genre} &bull; {show.episodes.length} eps
+                  <div className="thumb-vignette" />
+                  <span className="card-micro-badge verified">
+                    {isActiveShow
+                      ? isAudioPlaying
+                        ? "Playing"
+                        : "Paused"
+                      : savedShowCount > 0
+                      ? `${savedShowCount} Offline`
+                      : inProgressCount > 0
+                      ? `${inProgressCount} Resuming`
+                      : show.episodes[0]?.durationLabel || `${show.episodes.length} EP`}
                   </span>
                 </div>
-                <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
-                  {show.author}
+                <div className="card-body">
+                  <div className="card-title">{show.title}</div>
+                  <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                    <FlagBadge
+                      code={show.countryCode}
+                      countryName={LANGUAGE_META[show.language]?.label || show.language}
+                      size={12}
+                    />
+                    <span>
+                      {show.genre} &bull; {show.episodes.length} eps
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
+                    {show.author}
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

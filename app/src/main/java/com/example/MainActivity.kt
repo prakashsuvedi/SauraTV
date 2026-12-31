@@ -20,6 +20,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -29,10 +30,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.Bookmarks
@@ -42,13 +46,16 @@ import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -284,6 +291,7 @@ private fun VyoraAppShell(
         }
     }
     val nativeAds by viewModel.nativeAds.collectAsStateWithLifecycle()
+    val offlineAudioStates by viewModel.offlineAudioStates.collectAsStateWithLifecycle()
     val pendingVodPreRoll by viewModel.pendingVodPreRoll.collectAsStateWithLifecycle()
     val pendingInAppReview by viewModel.pendingInAppReview.collectAsStateWithLifecycle()
     var pendingReminderChannelId by remember { mutableStateOf<String?>(null) }
@@ -383,6 +391,7 @@ private fun VyoraAppShell(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp && !isPlayerRoute && !isInPipMode && !isKidsCornerLocked
+        var isRailCollapsed by rememberSaveable { mutableStateOf(false) }
 
         Scaffold(
             contentWindowInsets = if (isPlayerRoute || isShortsRoute || isInPipMode || isKidsCornerLocked) WindowInsets(0) else WindowInsets.safeDrawing,
@@ -442,23 +451,64 @@ private fun VyoraAppShell(
                     .padding(innerPadding)
             ) {
                 if (useRail) {
-                    NavigationRail(
-                        modifier = Modifier.fillMaxHeight(),
-                        containerColor = MaterialTheme.colorScheme.surface
+                    Surface(
+                        shadowElevation = 8.dp,
+                        tonalElevation = 2.dp,
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxHeight()
                     ) {
-                        navItems.forEach { item ->
-                            val selected = currentDestination?.hasRoute(item.route::class) == true
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { navigateToTopLevel(item.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                        contentDescription = item.label
+                        Row(modifier = Modifier.fillMaxHeight()) {
+                            NavigationRail(
+                                modifier = Modifier.fillMaxHeight(),
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                header = {
+                                    IconButton(
+                                        onClick = { isRailCollapsed = !isRailCollapsed },
+                                        modifier = Modifier.testTag("navigation_rail_collapse_toggle")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isRailCollapsed) {
+                                                Icons.Default.Menu
+                                            } else {
+                                                Icons.AutoMirrored.Filled.MenuOpen
+                                            },
+                                            contentDescription = if (isRailCollapsed) "Expand sidebar" else "Collapse sidebar",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            ) {
+                                navItems.forEach { item ->
+                                    val selected = currentDestination?.hasRoute(item.route::class) == true
+                                    NavigationRailItem(
+                                        selected = selected,
+                                        onClick = { navigateToTopLevel(item.route) },
+                                        alwaysShowLabel = !isRailCollapsed,
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                contentDescription = item.label
+                                            )
+                                        },
+                                        label = if (isRailCollapsed) {
+                                            null
+                                        } else {
+                                            { Text(item.label, maxLines = 1) }
+                                        },
+                                        colors = NavigationRailItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                        ),
+                                        modifier = Modifier.testTag(item.tag)
                                     )
-                                },
-                                label = { Text(item.label, maxLines = 1) },
-                                modifier = Modifier.testTag(item.tag)
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.72f))
                             )
                         }
                     }
@@ -572,6 +622,19 @@ private fun VyoraAppShell(
                                 onSelectStudyGroup = { viewModel.selectStudyGroup(it) },
                                 onVoteHelpfulReview = { sId, ownerUid ->
                                     viewModel.voteHelpfulReview(sId, ownerUid)
+                                },
+                                offlineAudioStates = offlineAudioStates,
+                                onDownloadAudioStory = { show, ep ->
+                                    viewModel.downloadAudioStory(show, ep)
+                                },
+                                onDeleteDownloadedAudioStory = { epId ->
+                                    viewModel.deleteDownloadedAudioStory(epId)
+                                },
+                                onSetSleepTimerMinutes = { mins ->
+                                    viewModel.setSleepTimerMinutes(mins)
+                                },
+                                onSetSleepTimerEndOfEpisode = { enabled ->
+                                    viewModel.setSleepTimerEndOfEpisode(enabled)
                                 }
                             )
                         }

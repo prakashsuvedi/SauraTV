@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +37,9 @@ import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LiveTv
@@ -90,7 +94,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.OfflineAudioManager
+import com.example.data.OfflineAudioUiState
+import com.example.data.OfflineDownloadStatus
 import com.example.data.model.AudienceRegionFilter
+import com.example.data.model.AudioStoryEpisodeDto
 import com.example.data.model.CartoonComedyFilter
 import com.example.data.model.ChannelEntity
 import com.example.data.model.ChannelWithPrograms
@@ -242,6 +250,11 @@ fun HomeScreen(
     activeStreamTitle: String? = null,
     isAudioPlaying: Boolean = false,
     onTogglePlayPause: () -> Unit = {},
+    offlineAudioStates: Map<String, OfflineAudioUiState> = emptyMap(),
+    onDownloadAudioStory: (AudioStoryShowDto, AudioStoryEpisodeDto) -> Unit = { _, _ -> },
+    onDeleteDownloadedAudioStory: (String) -> Unit = {},
+    onSetSleepTimerMinutes: (Int) -> Unit = {},
+    onSetSleepTimerEndOfEpisode: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -275,7 +288,9 @@ fun HomeScreen(
     var realAudioShows by remember { mutableStateOf<List<AudioStoryShowDto>>(emptyList()) }
     var realAudioLang by rememberSaveable { mutableStateOf(AudioStoryLangFilter.ALL) }
     var realAudioMood by rememberSaveable { mutableStateOf("ALL") }
+    var realAudioSavedOfflineOnly by rememberSaveable { mutableStateOf(false) }
     var selectedRealAudioShowId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showHomeFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             AudioStoriesCatalogLoader.loadFromAssets(context)
@@ -802,6 +817,50 @@ fun HomeScreen(
                         span = { GridItemSpan(columns) },
                         contentType = "hero"
                     ) {
+                        val currentHour = remember {
+                            java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                        }
+                        val timeSalutation = when {
+                            currentHour in 5..11 -> "Good morning"
+                            currentHour in 12..16 -> "Good afternoon"
+                            else -> "Good evening"
+                        }
+                        val authDisplayName = remember(state.currentUserEmail) {
+                            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.displayName?.trim().orEmpty()
+                        }
+                        val greetingHeadline = remember(authDisplayName, state.currentUserEmail, timeSalutation) {
+                            val rawFromGoogle = authDisplayName.takeIf {
+                                it.isNotBlank() && !it.equals("Account", true) && !it.equals("Guest", true)
+                            }.orEmpty()
+                            val emailToken = state.currentUserEmail
+                                .substringBefore("@")
+                                .split('.', '_', '-')
+                                .firstOrNull { it.isNotBlank() }
+                                ?.replace(Regex("\\d+$"), "")
+                                .orEmpty()
+                            val candidate = rawFromGoogle.ifBlank { emailToken }.trim()
+                            if (candidate.isBlank()) {
+                                "$timeSalutation, Welcome to SauraTV"
+                            } else {
+                                val honorificMatch = Regex("^(Mr\\.?|Ms\\.?|Mrs\\.?|Dr\\.?)\\s+([A-Za-z]+)", RegexOption.IGNORE_CASE)
+                                    .find(candidate)
+                                val formattedName = if (honorificMatch != null) {
+                                    val prefix = honorificMatch.groupValues[1].trimEnd('.') + "."
+                                    val first = honorificMatch.groupValues[2].replaceFirstChar { c -> c.uppercase() }
+                                    "$prefix $first"
+                                } else {
+                                    val first = candidate.split(Regex("\\s+")).firstOrNull().orEmpty()
+                                        .replaceFirstChar { c -> c.uppercase() }
+                                    "Mr. $first"
+                                }
+                                "$timeSalutation, $formattedName"
+                            }
+                        }
+                        val greetingSubtitle = when {
+                            currentHour in 5..11 -> "Fresh live broadcasts, podcasts, and curated morning cinema"
+                            currentHour in 12..16 -> "Top-value free cinema, series episodes, and live global radio"
+                            else -> "Tonight's highest-rated movies, broadcasts & deep-sleep stories"
+                        }
                         HeroCarouselSection(
                             items = heroSlides,
                             isChannelRestricted = isChannelRestricted,
@@ -809,7 +868,9 @@ fun HomeScreen(
                             onDetailsClick = { previewChannelId = it.id },
                             onFavoriteClick = { onToggleFavorite(it) },
                             weeklyThemeBadge = state.weeklySpotlight.theme.badge,
-                            weeklyThemeSubtitle = state.weeklySpotlight.theme.title
+                            weeklyThemeSubtitle = state.weeklySpotlight.theme.title,
+                            personalGreetingHeadline = greetingHeadline,
+                            personalGreetingSubtitle = greetingSubtitle
                         )
                     }
                 }
@@ -838,6 +899,101 @@ fun HomeScreen(
                             onNightStoriesClick = { onSelectHomeSection(HomeSection.STORIES) },
                             onKidsCornerClick = onEnterKidsCorner
                         )
+                    }
+                }
+
+                // 2B. Saved Offline Audio Stories Rail (1-tap commute & flight playback)
+                val savedOfflineItems = offlineAudioStates.values
+                    .filter { it.status == OfflineDownloadStatus.SAVED && it.record != null }
+                    .sortedByDescending { it.record?.savedAtMs ?: 0L }
+                if (savedOfflineItems.isNotEmpty()) {
+                    item(
+                        key = "home_saved_offline_stories_item",
+                        span = { GridItemSpan(columns) },
+                        contentType = "carousel"
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SliderSectionHeader(
+                                title = "Saved Offline Stories (${savedOfflineItems.size})",
+                                actionLabel = "Stories Hub",
+                                onActionClick = {
+                                    useRealAudioStories = true
+                                    realAudioSavedOfflineOnly = true
+                                    onSelectHomeSection(HomeSection.STORIES)
+                                },
+                                actionTag = "see_all_saved_offline"
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(savedOfflineItems.take(10), key = { "home_off_${it.episodeId}" }) { off ->
+                                    val rec = off.record ?: return@items
+                                    Surface(
+                                        onClick = {
+                                            val matchingShow = realAudioShows.firstOrNull { it.id == rec.showId }
+                                            val matchingEp = matchingShow?.episodes?.firstOrNull { it.id == rec.episodeId }
+                                            val entity = if (matchingShow != null && matchingEp != null) {
+                                                AudioStoriesCatalogLoader.toChannelEntity(matchingShow, matchingEp)
+                                            } else {
+                                                AudioStoriesCatalogLoader.toChannelEntity(
+                                                    AudioStoryShowDto(
+                                                        id = rec.showId.ifBlank { "offline_show" },
+                                                        title = rec.showTitle.ifBlank { "Offline Story" },
+                                                        author = "SauraTV Offline",
+                                                        language = rec.language.ifBlank { "English" },
+                                                        artworkUrl = rec.artworkUrl
+                                                    ),
+                                                    AudioStoryEpisodeDto(
+                                                        id = rec.episodeId,
+                                                        title = rec.title,
+                                                        audioUrl = off.localPath ?: "",
+                                                        durationLabel = rec.durationLabel
+                                                    )
+                                                )
+                                            }
+                                            val resumeMs = state.continueWatching
+                                                .firstOrNull { it.streamId == rec.episodeId && !it.completed }
+                                                ?.positionMs ?: 0L
+                                            onPlayAudioStoryWithQueue(entity, emptyList(), resumeMs)
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .width(220.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("home_offline_card_${rec.episodeId}")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "OFFLINE • ${OfflineAudioManager.formatBytes(rec.byteSize)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = rec.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = rec.showTitle.ifBlank { rec.durationLabel },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1042,172 +1198,271 @@ fun HomeScreen(
                     }
                 }
 
-                // 6. Browse by Viewer Type + Kids Corner (PIN) + Refine Strip (below top featured carousels)
+                // 6. Clean Collapsible Viewer Type + Filter & Mood Control Strip
                 item(
                     key = "home_viewer_type_and_filters",
                     span = { GridItemSpan(columns) },
                     contentType = "filter_strip"
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionCountHeading(
-                            title = "Browse by Viewer Type",
-                            countText = "${state.allChannels.size} verified titles"
-                        )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(ViewerExperienceType.entries, key = { it.name }) { viewerType ->
-                                val selected = selectedViewerType == viewerType
-                                val typeIcon = when (viewerType) {
-                                    ViewerExperienceType.ALL -> Icons.Default.AutoAwesome
-                                    ViewerExperienceType.CINEMA_BUFF -> Icons.Default.Movie
-                                    ViewerExperienceType.LIVE_TV_NEWS -> Icons.Default.LiveTv
-                                    ViewerExperienceType.SPORTS_FAN -> Icons.Default.SportsCricket
-                                    ViewerExperienceType.KIDS_FAMILY -> Icons.Default.ChildCare
-                                    ViewerExperienceType.AUDIO_PODCASTS -> Icons.Default.Radio
-                                    ViewerExperienceType.RETRO_90S -> Icons.Default.History
-                                    ViewerExperienceType.BINGE_SERIES -> Icons.Default.VideoLibrary
-                                    ViewerExperienceType.STORY_NIGHT -> Icons.Default.AutoStories
-                                }
-                                Surface(
-                                    onClick = {
-                                        selectedViewerType = viewerType
-                                        if (viewerType == ViewerExperienceType.RETRO_90S && selectedEra == DecadeEraFilter.ALL) {
-                                            onSelectDecadeEra(DecadeEraFilter.ERA_90S)
-                                        } else if (viewerType != ViewerExperienceType.RETRO_90S && selectedEra != DecadeEraFilter.ALL) {
-                                            onSelectDecadeEra(DecadeEraFilter.ALL)
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                    },
-                                    border = BorderStroke(
-                                        width = if (selected) 1.dp else 0.75.dp,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                                        }
-                                    ),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("viewer_type_${viewerType.name.lowercase()}")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = typeIcon,
-                                            contentDescription = null,
-                                            tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Column {
-                                            Text(
-                                                text = viewerType.label,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                text = viewerType.actionHint,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (selected) {
-                                                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    val activeFilterCount = listOf(
+                        selectedViewerType != ViewerExperienceType.ALL,
+                        selectedAudienceFilter != AudienceRegionFilter.ALL,
+                        selectedEra != DecadeEraFilter.ALL,
+                        !isAllCategory
+                    ).count { it }
 
-                        // Compact Single Refine Strip (Region + Era + Genres + Browse All)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            LazyRow(
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(start = 16.dp, end = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Surface(
+                                onClick = { showHomeFiltersExpanded = !showHomeFiltersExpanded },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (showHomeFiltersExpanded || activeFilterCount > 0) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                border = BorderStroke(
+                                    0.75.dp,
+                                    if (showHomeFiltersExpanded || activeFilterCount > 0) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("home_toggle_filters_button")
                             ) {
-                                items(AudienceRegionFilter.entries, key = { "aud_${it.name}" }) { audience ->
-                                    FilterChip(
-                                        selected = selectedAudienceFilter == audience,
-                                        onClick = { selectedAudienceFilter = audience },
-                                        label = { Text(audience.label) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.secondary,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondary
-                                        ),
-                                        modifier = Modifier.testTag("audience_filter_${audience.name.lowercase()}")
-                                    )
-                                }
-                                items(
-                                    DecadeEraFilter.entries.filter { it != DecadeEraFilter.ALL },
-                                    key = { "era_${it.name}" }
-                                ) { era ->
-                                    val eraSelected = selectedEra == era
-                                    FilterChip(
-                                        selected = eraSelected,
-                                        onClick = {
-                                            onSelectDecadeEra(if (eraSelected) DecadeEraFilter.ALL else era)
-                                        },
-                                        label = { Text(era.badge) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                        ),
-                                        modifier = Modifier.testTag("era_filter_${era.name.lowercase()}")
-                                    )
-                                }
-                                items(state.categories.take(6), key = { "cat_$it" }) { cat ->
-                                    if (!cat.equals("All", true)) {
-                                        val catSelected = selectedCategory.equals(cat, true)
-                                        FilterChip(
-                                            selected = catSelected,
-                                            onClick = {
-                                                onSelectCategory(if (catSelected) "All" else cat)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.FilterList,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = if (activeFilterCount > 0) {
+                                                "Filter & Mood ($activeFilterCount active)"
+                                            } else {
+                                                "Filter & Mood • ${state.allChannels.size} titles"
                                             },
-                                            label = { Text(cat) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = MaterialTheme.colorScheme.tertiary,
-                                                selectedLabelColor = MaterialTheme.colorScheme.onTertiary
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (showHomeFiltersExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = if (showHomeFiltersExpanded) "Collapse filters" else "Expand filters",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                onClick = onEnterKidsCorner,
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("home_enter_kids_corner_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ChildCare,
+                                        contentDescription = "Open PIN-Protected Kids Corner",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Kids (PIN)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(visible = showHomeFiltersExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(ViewerExperienceType.entries, key = { it.name }) { viewerType ->
+                                        val selected = selectedViewerType == viewerType
+                                        val typeIcon = when (viewerType) {
+                                            ViewerExperienceType.ALL -> Icons.Default.AutoAwesome
+                                            ViewerExperienceType.CINEMA_BUFF -> Icons.Default.Movie
+                                            ViewerExperienceType.LIVE_TV_NEWS -> Icons.Default.LiveTv
+                                            ViewerExperienceType.SPORTS_FAN -> Icons.Default.SportsCricket
+                                            ViewerExperienceType.KIDS_FAMILY -> Icons.Default.ChildCare
+                                            ViewerExperienceType.AUDIO_PODCASTS -> Icons.Default.Radio
+                                            ViewerExperienceType.RETRO_90S -> Icons.Default.History
+                                            ViewerExperienceType.BINGE_SERIES -> Icons.Default.VideoLibrary
+                                            ViewerExperienceType.STORY_NIGHT -> Icons.Default.AutoStories
+                                        }
+                                        Surface(
+                                            onClick = {
+                                                selectedViewerType = viewerType
+                                                if (viewerType == ViewerExperienceType.RETRO_90S && selectedEra == DecadeEraFilter.ALL) {
+                                                    onSelectDecadeEra(DecadeEraFilter.ERA_90S)
+                                                } else if (viewerType != ViewerExperienceType.RETRO_90S && selectedEra != DecadeEraFilter.ALL) {
+                                                    onSelectDecadeEra(DecadeEraFilter.ALL)
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                            },
+                                            border = BorderStroke(
+                                                width = if (selected) 1.dp else 0.75.dp,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                                }
+                                            ),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("viewer_type_${viewerType.name.lowercase()}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = typeIcon,
+                                                    contentDescription = null,
+                                                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Column {
+                                                    Text(
+                                                        text = viewerType.label,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    Text(
+                                                        text = viewerType.actionHint,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (selected) {
+                                                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    LazyRow(
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(start = 16.dp, end = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        items(AudienceRegionFilter.entries, key = { "aud_${it.name}" }) { audience ->
+                                            FilterChip(
+                                                selected = selectedAudienceFilter == audience,
+                                                onClick = { selectedAudienceFilter = audience },
+                                                label = { Text(audience.label) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondary
+                                                ),
+                                                modifier = Modifier.testTag("audience_filter_${audience.name.lowercase()}")
                                             )
+                                        }
+                                        items(
+                                            DecadeEraFilter.entries.filter { it != DecadeEraFilter.ALL },
+                                            key = { "era_${it.name}" }
+                                        ) { era ->
+                                            val eraSelected = selectedEra == era
+                                            FilterChip(
+                                                selected = eraSelected,
+                                                onClick = {
+                                                    onSelectDecadeEra(if (eraSelected) DecadeEraFilter.ALL else era)
+                                                },
+                                                label = { Text(era.badge) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                                ),
+                                                modifier = Modifier.testTag("era_filter_${era.name.lowercase()}")
+                                            )
+                                        }
+                                        items(state.categories.take(6), key = { "cat_$it" }) { cat ->
+                                            if (!cat.equals("All", true)) {
+                                                val catSelected = selectedCategory.equals(cat, true)
+                                                FilterChip(
+                                                    selected = catSelected,
+                                                    onClick = {
+                                                        onSelectCategory(if (catSelected) "All" else cat)
+                                                    },
+                                                    label = { Text(cat) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = MaterialTheme.colorScheme.tertiary,
+                                                        selectedLabelColor = MaterialTheme.colorScheme.onTertiary
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { showGenrePickerSheet = true },
+                                        modifier = Modifier
+                                            .padding(end = 6.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("open_genre_picker_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Tune,
+                                            contentDescription = "Personalize Genres",
+                                            tint = if (state.preferredGenres.isNotEmpty()) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
                                         )
                                     }
                                 }
                             }
-                            IconButton(
-                                onClick = { showGenrePickerSheet = true },
-                                modifier = Modifier
-                                    .padding(end = 6.dp)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("open_genre_picker_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Tune,
-                                    contentDescription = "Personalize Genres",
-                                    tint = if (state.preferredGenres.isNotEmpty()) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
                         }
 
-                        // Focused Viewer Mode Jump Card when a specific viewer type is active
                         if (selectedViewerType != ViewerExperienceType.ALL) {
                             Surface(
                                 modifier = Modifier
@@ -1258,72 +1513,6 @@ fun HomeScreen(
                                     ) {
                                         Text("Open ${selectedViewerType.actionHint}", style = MaterialTheme.typography.labelMedium)
                                     }
-                                }
-                            }
-                        }
-
-                        // Kids Corner Quick Launch + Live Sync Status Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                onClick = onEnterKidsCorner,
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("home_enter_kids_corner_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ChildCare,
-                                        contentDescription = "Open PIN-Protected Kids Corner",
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "Kids Corner (PIN)",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                            }
-                            if (state.megaCatalog.isSyncingMegaCatalog) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(
-                                        text = "Updating Nepal, India & latest feeds...",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
-                                    )
-                                }
-                            } else if (state.megaCatalog.lyngsatNepaliSyncedCount > 0 || state.megaCatalog.lyngsatIndiaSyncedCount > 0) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                                ) {
-                                    Text(
-                                        text = "NP ${state.megaCatalog.lyngsatNepaliSyncedCount} • IN ${state.megaCatalog.lyngsatIndiaSyncedCount} • EN ${state.megaCatalog.lyngsatEnglishSyncedCount}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
-                                    )
                                 }
                             }
                         }
@@ -3121,7 +3310,17 @@ fun HomeScreen(
                                 activeStreamId = activeStreamId,
                                 activeStreamTitle = activeStreamTitle,
                                 isAudioPlaying = isAudioPlaying,
-                                onTogglePlayPause = onTogglePlayPause
+                                onTogglePlayPause = onTogglePlayPause,
+                                offlineAudioStates = offlineAudioStates,
+                                savedOfflineOnly = realAudioSavedOfflineOnly,
+                                onToggleSavedOfflineOnly = { realAudioSavedOfflineOnly = !realAudioSavedOfflineOnly },
+                                onDownloadEpisode = onDownloadAudioStory,
+                                onDeleteOfflineEpisode = onDeleteDownloadedAudioStory,
+                                sleepTimerRemainingMs = state.sleepTimerRemainingMs,
+                                sleepTimerPresetMinutes = state.sleepTimerPresetMinutes,
+                                sleepTimerEndOfEpisode = state.sleepTimerEndOfEpisode,
+                                onSetSleepTimerMinutes = onSetSleepTimerMinutes,
+                                onSetSleepTimerEndOfEpisode = onSetSleepTimerEndOfEpisode
                             )
                         } else {
                             storiesHubItems(

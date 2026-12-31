@@ -23,6 +23,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -37,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +52,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.OfflineAudioManager
+import com.example.data.OfflineAudioUiState
+import com.example.data.OfflineDownloadStatus
 import com.example.data.model.AudioStoriesCatalogLoader
+import com.example.data.model.AudioStoryEpisodeDto
 import com.example.data.model.AudioStoryLangFilter
 import com.example.data.model.AudioStoryShowDto
 import com.example.data.model.ChannelEntity
@@ -62,6 +71,13 @@ private val AUDIO_STORY_MOODS = listOf(
     "Folklore & Drama",
     "Kids Bedtime"
 )
+
+private fun formatSleepCountdown(remainingMs: Long): String {
+    val totalSec = (remainingMs / 1000L).coerceAtLeast(0L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+}
 
 fun LazyGridScope.realAudioStoriesItems(
     columns: Int,
@@ -78,12 +94,28 @@ fun LazyGridScope.realAudioStoriesItems(
     activeStreamId: String? = null,
     activeStreamTitle: String? = null,
     isAudioPlaying: Boolean = false,
-    onTogglePlayPause: () -> Unit = {}
+    onTogglePlayPause: () -> Unit = {},
+    offlineAudioStates: Map<String, OfflineAudioUiState> = emptyMap(),
+    savedOfflineOnly: Boolean = false,
+    onToggleSavedOfflineOnly: () -> Unit = {},
+    onDownloadEpisode: (AudioStoryShowDto, AudioStoryEpisodeDto) -> Unit = { _, _ -> },
+    onDeleteOfflineEpisode: (String) -> Unit = {},
+    sleepTimerRemainingMs: Long? = null,
+    sleepTimerPresetMinutes: Int? = null,
+    sleepTimerEndOfEpisode: Boolean = false,
+    onSetSleepTimerMinutes: (Int) -> Unit = {},
+    onSetSleepTimerEndOfEpisode: (Boolean) -> Unit = {}
 ) {
     val progressById = continueWatching.associateBy { it.streamId }
     val selectedShow = selectedShowId?.let { id -> shows.firstOrNull { it.id == id } }
     val totalEpisodes = shows.sumOf { it.episodes.size }
-    val hasActiveStoryLoaded = activeStreamId != null && shows.any { sh -> sh.episodes.any { it.id == activeStreamId } }
+    val savedOfflineRecords = offlineAudioStates.values
+        .filter { it.status == OfflineDownloadStatus.SAVED && it.record != null }
+        .sortedByDescending { it.record?.savedAtMs ?: 0L }
+    val hasActiveStoryLoaded = activeStreamId != null && (
+        shows.any { sh -> sh.episodes.any { it.id == activeStreamId } } ||
+            offlineAudioStates.containsKey(activeStreamId)
+        )
 
     if (selectedShow != null) {
         item(span = { GridItemSpan(columns) }, key = "real_audio_back_${selectedShow.id}") {
@@ -106,7 +138,12 @@ fun LazyGridScope.realAudioStoriesItems(
                 StoryNowPlayingControlCard(
                     title = activeStreamTitle,
                     isPlaying = isAudioPlaying,
-                    onTogglePlayPause = onTogglePlayPause
+                    onTogglePlayPause = onTogglePlayPause,
+                    sleepTimerRemainingMs = sleepTimerRemainingMs,
+                    sleepTimerPresetMinutes = sleepTimerPresetMinutes,
+                    sleepTimerEndOfEpisode = sleepTimerEndOfEpisode,
+                    onSetSleepTimerMinutes = onSetSleepTimerMinutes,
+                    onSetSleepTimerEndOfEpisode = onSetSleepTimerEndOfEpisode
                 )
             }
         }
@@ -173,6 +210,9 @@ fun LazyGridScope.realAudioStoriesItems(
             val isLoaded = activeStreamId == ep.id
             val isCurrentlyPlaying = isLoaded && isAudioPlaying
             val saved = progressById[ep.id]
+            val offlineState = offlineAudioStates[ep.id]
+            val isSavedOffline = offlineState?.status == OfflineDownloadStatus.SAVED
+            val isDownloading = offlineState?.status == OfflineDownloadStatus.DOWNLOADING
             val hasResume = saved != null && !saved.completed && saved.positionMs >= 10_000L
             val progressFraction = if (hasResume && saved != null && saved.durationMs > 0L) {
                 (saved.positionMs.toFloat() / saved.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -212,13 +252,22 @@ fun LazyGridScope.realAudioStoriesItems(
                                     if (isLoaded) {
                                         append(if (isCurrentlyPlaying) " • Playing Now" else " • Paused")
                                     }
+                                    if (isSavedOffline && offlineState != null) {
+                                        append(" • Offline (${OfflineAudioManager.formatBytes(offlineState.byteSize)})")
+                                    } else if (isDownloading && offlineState != null) {
+                                        append(" • Saving ${offlineState.progressPct}%")
+                                    }
                                     if (hasResume && saved != null) {
                                         append(" • Resume ${AudioStoriesCatalogLoader.formatDurationClock(saved.positionMs)}")
                                     }
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isLoaded || hasResume) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = if (isLoaded || hasResume) FontWeight.Bold else FontWeight.Normal
+                                color = if (isLoaded || hasResume || isSavedOffline) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                fontWeight = if (isLoaded || hasResume || isSavedOffline) FontWeight.Bold else FontWeight.Normal
                             )
                             if (ep.description.isNotBlank()) {
                                 Text(
@@ -266,7 +315,16 @@ fun LazyGridScope.realAudioStoriesItems(
                             )
                         }
                     }
-                    if (hasResume && progressFraction > 0f) {
+
+                    if (isDownloading && offlineState != null) {
+                        LinearProgressIndicator(
+                            progress = { (offlineState.progressPct / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(50))
+                        )
+                    } else if (hasResume && progressFraction > 0f) {
                         LinearProgressIndicator(
                             progress = { progressFraction },
                             modifier = Modifier
@@ -274,6 +332,72 @@ fun LazyGridScope.realAudioStoriesItems(
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(50))
                         )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isSavedOffline && offlineState != null) {
+                            OutlinedButton(
+                                onClick = { onDeleteOfflineEpisode(ep.id) },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("real_audio_delete_${ep.id}"),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Saved • ${OfflineAudioManager.formatBytes(offlineState.byteSize)}",
+                                    maxLines = 1
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Delete offline download",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        } else if (isDownloading && offlineState != null) {
+                            OutlinedButton(
+                                onClick = { onDeleteOfflineEpisode(ep.id) },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("real_audio_downloading_${ep.id}"),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp)
+                            ) {
+                                Text("Downloading ${offlineState.progressPct}% • Cancel", maxLines = 1)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { onDownloadEpisode(selectedShow, ep) },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("real_audio_download_${ep.id}"),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (offlineState?.status == OfflineDownloadStatus.ERROR) "Retry Download" else "Save Offline",
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -308,7 +432,7 @@ fun LazyGridScope.realAudioStoriesItems(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "$totalEpisodes long episodes with exact timestamp resume, lock-screen controls & auto-next.",
+                        text = "$totalEpisodes long episodes • Offline MP3 downloads • Sleep fade-out timer • Auto-next.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -322,7 +446,12 @@ fun LazyGridScope.realAudioStoriesItems(
             StoryNowPlayingControlCard(
                 title = activeStreamTitle,
                 isPlaying = isAudioPlaying,
-                onTogglePlayPause = onTogglePlayPause
+                onTogglePlayPause = onTogglePlayPause,
+                sleepTimerRemainingMs = sleepTimerRemainingMs,
+                sleepTimerPresetMinutes = sleepTimerPresetMinutes,
+                sleepTimerEndOfEpisode = sleepTimerEndOfEpisode,
+                onSetSleepTimerMinutes = onSetSleepTimerMinutes,
+                onSetSleepTimerEndOfEpisode = onSetSleepTimerEndOfEpisode
             )
         }
     }
@@ -340,6 +469,18 @@ fun LazyGridScope.realAudioStoriesItems(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                item(key = "ral_saved_offline") {
+                    FilterChip(
+                        selected = savedOfflineOnly,
+                        onClick = onToggleSavedOfflineOnly,
+                        label = { Text("Saved Offline (${savedOfflineRecords.size})") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.tertiary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onTertiary
+                        ),
+                        modifier = Modifier.testTag("real_audio_saved_offline_chip")
+                    )
+                }
                 items(AudioStoryLangFilter.entries, key = { "ral_${it.name}" }) { lang ->
                     val count = if (lang == AudioStoryLangFilter.ALL) {
                         shows.size
@@ -348,8 +489,9 @@ fun LazyGridScope.realAudioStoriesItems(
                     }
                     if (lang == AudioStoryLangFilter.ALL || count > 0) {
                         FilterChip(
-                            selected = selectedLanguage == lang,
+                            selected = !savedOfflineOnly && selectedLanguage == lang,
                             onClick = {
+                                if (savedOfflineOnly) onToggleSavedOfflineOnly()
                                 onSelectLanguage(lang)
                                 onSelectMood("ALL")
                             },
@@ -363,28 +505,147 @@ fun LazyGridScope.realAudioStoriesItems(
                     }
                 }
             }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(availableMoods, key = { "ram_$it" }) { mood ->
-                    val count = if (mood == "ALL") {
-                        showsForLanguage.size
-                    } else {
-                        showsForLanguage.count { it.genre.equals(mood, true) }
-                    }
-                    FilterChip(
-                        selected = selectedMood == mood,
-                        onClick = { onSelectMood(mood) },
-                        label = { Text(if (mood == "ALL") "All Moods ($count)" else "$mood ($count)") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.secondary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSecondary
+            if (!savedOfflineOnly) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(availableMoods, key = { "ram_$it" }) { mood ->
+                        val count = if (mood == "ALL") {
+                            showsForLanguage.size
+                        } else {
+                            showsForLanguage.count { it.genre.equals(mood, true) }
+                        }
+                        FilterChip(
+                            selected = selectedMood == mood,
+                            onClick = { onSelectMood(mood) },
+                            label = { Text(if (mood == "ALL") "All Moods ($count)" else "$mood ($count)") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondary
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
+    }
+
+    if (savedOfflineOnly) {
+        if (savedOfflineRecords.isEmpty()) {
+            item(span = { GridItemSpan(columns) }, key = "real_audio_saved_empty") {
+                EmptyStatePanel(
+                    title = "No offline episodes saved yet",
+                    subtitle = "Open any story show and tap Save Offline to listen on flights or commute without internet.",
+                    actionLabel = "Browse Story Shows",
+                    onAction = onToggleSavedOfflineOnly
+                )
+            }
+        } else {
+            items(
+                items = savedOfflineRecords,
+                key = { "offline_rec_${it.episodeId}" },
+                span = { GridItemSpan(columns) }
+            ) { offline ->
+                val rec = offline.record ?: return@items
+                val isLoaded = activeStreamId == rec.episodeId
+                val isCurrentlyPlaying = isLoaded && isAudioPlaying
+                val savedProg = progressById[rec.episodeId]
+                val resumeMs = if (savedProg != null && !savedProg.completed && savedProg.positionMs >= 10_000L) {
+                    savedProg.positionMs
+                } else {
+                    0L
+                }
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    border = BorderStroke(
+                        width = if (isLoaded) 1.5.dp else 0.75.dp,
+                        color = if (isLoaded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = rec.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${rec.showTitle} • ${rec.durationLabel} • ${OfflineAudioManager.formatBytes(rec.byteSize)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                if (isLoaded) {
+                                    onTogglePlayPause()
+                                } else {
+                                    val matchingShow = shows.firstOrNull { it.id == rec.showId }
+                                    val matchingEp = matchingShow?.episodes?.firstOrNull { it.id == rec.episodeId }
+                                    val entity = if (matchingShow != null && matchingEp != null) {
+                                        AudioStoriesCatalogLoader.toChannelEntity(matchingShow, matchingEp)
+                                    } else {
+                                        AudioStoriesCatalogLoader.toChannelEntity(
+                                            AudioStoryShowDto(
+                                                id = rec.showId.ifBlank { "offline_show" },
+                                                title = rec.showTitle.ifBlank { "Offline Story" },
+                                                author = "SauraTV Offline",
+                                                language = rec.language.ifBlank { "English" },
+                                                artworkUrl = rec.artworkUrl
+                                            ),
+                                            AudioStoryEpisodeDto(
+                                                id = rec.episodeId,
+                                                title = rec.title,
+                                                audioUrl = offline.localPath ?: "",
+                                                durationLabel = rec.durationLabel
+                                            )
+                                        )
+                                    }
+                                    onPlayEpisodeWithQueue(entity, emptyList(), resumeMs)
+                                }
+                            },
+                            modifier = Modifier.height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isCurrentlyPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (isCurrentlyPlaying) "Pause" else "Play")
+                        }
+                        OutlinedButton(
+                            onClick = { onDeleteOfflineEpisode(rec.episodeId) },
+                            modifier = Modifier.height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete offline episode",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
 
     val filteredShows = if (selectedMood == "ALL") {
@@ -423,10 +684,14 @@ fun LazyGridScope.realAudioStoriesItems(
                         val p = progressById[ep.id]
                         p != null && !p.completed && p.positionMs >= 10_000L
                     }
+                    val offlineCount = show.episodes.count { ep ->
+                        offlineAudioStates[ep.id]?.status == OfflineDownloadStatus.SAVED
+                    }
                     Box(modifier = Modifier.weight(1f)) {
                         RealAudioShowCard(
                             show = show,
                             resumingCount = resumingCount,
+                            offlineCount = offlineCount,
                             onClick = { onSelectShowId(show.id) }
                         )
                     }
@@ -443,7 +708,12 @@ fun LazyGridScope.realAudioStoriesItems(
 private fun StoryNowPlayingControlCard(
     title: String,
     isPlaying: Boolean,
-    onTogglePlayPause: () -> Unit
+    onTogglePlayPause: () -> Unit,
+    sleepTimerRemainingMs: Long? = null,
+    sleepTimerPresetMinutes: Int? = null,
+    sleepTimerEndOfEpisode: Boolean = false,
+    onSetSleepTimerMinutes: (Int) -> Unit = {},
+    onSetSleepTimerEndOfEpisode: (Boolean) -> Unit = {}
 ) {
     Surface(
         modifier = Modifier
@@ -454,41 +724,97 @@ private fun StoryNowPlayingControlCard(
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = if (isPlaying) "NOW PLAYING STORY" else "PAUSED STORY",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Button(
-                onClick = onTogglePlayPause,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("story_section_pause_button"),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause story" else "Resume story",
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(if (isPlaying) "Pause" else "Resume", maxLines = 1)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (isPlaying) "NOW PLAYING STORY" else "PAUSED STORY",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (sleepTimerRemainingMs != null || sleepTimerEndOfEpisode) {
+                        Text(
+                            text = if (sleepTimerRemainingMs != null) {
+                                "Sleep fade-out pause in ${formatSleepCountdown(sleepTimerRemainingMs)}"
+                            } else {
+                                "Sleep timer: pausing at end of episode"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Button(
+                    onClick = onTogglePlayPause,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("story_section_pause_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause story" else "Resume story",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (isPlaying) "Pause" else "Resume", maxLines = 1)
+                }
+            }
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                item(key = "sleep_off") {
+                    val isOff = sleepTimerRemainingMs == null && !sleepTimerEndOfEpisode
+                    FilterChip(
+                        selected = isOff,
+                        onClick = { onSetSleepTimerMinutes(0) },
+                        leadingIcon = {
+                            Icon(Icons.Default.Bedtime, contentDescription = null, modifier = Modifier.size(15.dp))
+                        },
+                        label = { Text("Sleep Off") },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("story_sleep_off")
+                    )
+                }
+                items(listOf(15, 30, 60), key = { "sleep_$it" }) { mins ->
+                    FilterChip(
+                        selected = !sleepTimerEndOfEpisode && sleepTimerRemainingMs != null && sleepTimerPresetMinutes == mins,
+                        onClick = { onSetSleepTimerMinutes(mins) },
+                        label = { Text("${mins}m") },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("story_sleep_${mins}m")
+                    )
+                }
+                item(key = "sleep_eoe") {
+                    FilterChip(
+                        selected = sleepTimerEndOfEpisode,
+                        onClick = { onSetSleepTimerEndOfEpisode(true) },
+                        label = { Text("End of Ep") },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("story_sleep_eoe")
+                    )
+                }
             }
         }
     }
@@ -498,6 +824,7 @@ private fun StoryNowPlayingControlCard(
 private fun RealAudioShowCard(
     show: AudioStoryShowDto,
     resumingCount: Int,
+    offlineCount: Int,
     onClick: () -> Unit
 ) {
     Card(
@@ -529,10 +856,10 @@ private fun RealAudioShowCard(
                         .padding(8.dp)
                 ) {
                     Text(
-                        text = if (resumingCount > 0) {
-                            "$resumingCount Resuming"
-                        } else {
-                            show.episodes.firstOrNull()?.durationLabel ?: "${show.episodes.size} eps"
+                        text = when {
+                            resumingCount > 0 -> "$resumingCount Resuming"
+                            offlineCount > 0 -> "$offlineCount Offline"
+                            else -> show.episodes.firstOrNull()?.durationLabel ?: "${show.episodes.size} eps"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,

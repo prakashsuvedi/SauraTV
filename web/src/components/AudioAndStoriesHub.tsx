@@ -26,7 +26,13 @@ import type {
 } from "../types";
 import { FlagBadge } from "./FlagBadge";
 import { PodcastHubView } from "./PodcastHubView";
-import { RealAudioStoriesPanel, type AudioProgressEntry } from "./RealAudioStoriesPanel";
+import {
+  RealAudioStoriesPanel,
+  type AudioProgressEntry,
+  type RealAudioStoryEpisode,
+  type RealAudioStoryShow,
+} from "./RealAudioStoriesPanel";
+import type { OfflineAudioEntry } from "../services/offlineAudio";
 import { SmartMediaImage } from "./SmartMediaImage";
 
 interface AudioAndStoriesHubProps {
@@ -39,6 +45,15 @@ interface AudioAndStoriesHubProps {
   audioCurrentSec?: number;
   audioDurationSec?: number;
   audioProgress?: Record<string, AudioProgressEntry>;
+  offlineAudioMap?: Record<string, OfflineAudioEntry>;
+  downloadingAudioMap?: Record<string, number>;
+  sleepPresetMin?: number | null;
+  sleepEndOfEpisode?: boolean;
+  sleepRemainingSec?: number | null;
+  onSetSleepTimerMinutes?: (minutes: number) => void;
+  onSetSleepTimerEndOfEpisode?: (enabled: boolean) => void;
+  onDownloadOfflineEpisode?: (show: RealAudioStoryShow, ep: RealAudioStoryEpisode) => void;
+  onDeleteOfflineEpisode?: (episodeId: string, audioUrl: string) => void;
   onPlayAudio: (item: CatalogItem) => void;
   onPlayAudioWithQueue?: (item: CatalogItem, queue: CatalogItem[]) => void;
   onToggleAudioPlayPause?: () => void;
@@ -234,6 +249,15 @@ export function AudioAndStoriesHub({
   audioCurrentSec = 0,
   audioDurationSec = 0,
   audioProgress = {},
+  offlineAudioMap = {},
+  downloadingAudioMap = {},
+  sleepPresetMin = null,
+  sleepEndOfEpisode = false,
+  sleepRemainingSec = null,
+  onSetSleepTimerMinutes,
+  onSetSleepTimerEndOfEpisode,
+  onDownloadOfflineEpisode,
+  onDeleteOfflineEpisode,
   onPlayAudio,
   onPlayAudioWithQueue,
   onToggleAudioPlayPause,
@@ -612,6 +636,15 @@ export function AudioAndStoriesHub({
               audioCurrentSec={audioCurrentSec}
               audioDurationSec={audioDurationSec}
               audioProgress={audioProgress}
+              offlineAudioMap={offlineAudioMap}
+              downloadingAudioMap={downloadingAudioMap}
+              sleepPresetMin={sleepPresetMin}
+              sleepEndOfEpisode={sleepEndOfEpisode}
+              sleepRemainingSec={sleepRemainingSec}
+              onSetSleepTimerMinutes={onSetSleepTimerMinutes}
+              onSetSleepTimerEndOfEpisode={onSetSleepTimerEndOfEpisode}
+              onDownloadOfflineEpisode={onDownloadOfflineEpisode}
+              onDeleteOfflineEpisode={onDeleteOfflineEpisode}
               onPlayAudio={onPlayAudio}
               onPlayAudioWithQueue={onPlayAudioWithQueue}
               onToggleAudioPlayPause={onToggleAudioPlayPause}

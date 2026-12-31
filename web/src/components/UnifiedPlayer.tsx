@@ -45,6 +45,8 @@ interface UnifiedPlayerProps {
   onPlayItem: (item: CatalogItem) => void;
   onRateItem: (item: CatalogItem, rating: number) => void;
   onReportDeadStream?: (item: CatalogItem) => void;
+  onAutoFailover?: (failedItem: CatalogItem, reason: string) => boolean;
+  failoverNotice?: string | null;
 }
 
 export function UnifiedPlayer({
@@ -61,6 +63,8 @@ export function UnifiedPlayer({
   onPlayItem,
   onRateItem,
   onReportDeadStream,
+  onAutoFailover,
+  failoverNotice,
 }: UnifiedPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -171,6 +175,10 @@ export function UnifiedPlayer({
     setErrorMsg(null);
     setStatusLabel(useProxy ? "Streaming via SauraTV CORS Proxy" : "Direct HTTPS Stream");
 
+    let lastAdvanceAtMs = performance.now();
+    let lastKnownTime = videoEl.currentTime || 0;
+    let hasPlayedAnyFrame = false;
+
     const triggerFailover = (reason: string) => {
       if (destroyed) return;
       if (useProxy && !triedDirectRef.current) {
@@ -193,8 +201,40 @@ export function UnifiedPlayer({
         setStatusLabel("Switching to backup mirror...");
         return;
       }
+      if (onAutoFailover && onAutoFailover(item, reason)) {
+        return;
+      }
       setErrorMsg(reason);
     };
+
+    const markPlayingProgress = () => {
+      hasPlayedAnyFrame = true;
+      lastAdvanceAtMs = performance.now();
+      lastKnownTime = videoEl.currentTime || 0;
+    };
+    const onTimeAdvance = () => {
+      const t = videoEl.currentTime || 0;
+      if (Math.abs(t - lastKnownTime) > 0.05) {
+        hasPlayedAnyFrame = true;
+        lastKnownTime = t;
+        lastAdvanceAtMs = performance.now();
+      }
+    };
+    videoEl.addEventListener("playing", markPlayingProgress);
+    videoEl.addEventListener("timeupdate", onTimeAdvance);
+
+    const stallWatchdog = window.setInterval(() => {
+      if (destroyed || errorMsg) return;
+      if (videoEl.paused && hasPlayedAnyFrame) {
+        lastAdvanceAtMs = performance.now();
+        return;
+      }
+      const elapsed = performance.now() - lastAdvanceAtMs;
+      const thresholdMs = hasPlayedAnyFrame ? 12_500 : 10_000;
+      if (elapsed >= thresholdMs && (videoEl.readyState < 3 || !hasPlayedAnyFrame)) {
+        triggerFailover("Stream stalled or took too long to connect.");
+      }
+    }, 1500);
 
     let lastDecodedBytes = 0;
     let lastSampleAtMs = performance.now();
@@ -343,6 +383,9 @@ export function UnifiedPlayer({
     return () => {
       destroyed = true;
       window.clearInterval(telemetryInterval);
+      window.clearInterval(stallWatchdog);
+      videoEl.removeEventListener("playing", markPlayingProgress);
+      videoEl.removeEventListener("timeupdate", onTimeAdvance);
       videoEl.removeEventListener("loadedmetadata", syncVideoResolution);
       videoEl.removeEventListener("resize", syncVideoResolution);
       hlsInstanceRef.current = null;
@@ -443,7 +486,12 @@ export function UnifiedPlayer({
               {item.name}
             </h2>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            {failoverNotice && (
+              <span className="badge quality" title={failoverNotice}>
+                {failoverNotice}
+              </span>
+            )}
             <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{statusLabel}</span>
             <button type="button" className="pill-btn" onClick={onClose} aria-label="Close player">
               <X size={16} /> Close

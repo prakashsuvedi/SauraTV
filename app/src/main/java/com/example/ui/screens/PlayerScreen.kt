@@ -1001,6 +1001,41 @@ fun PlayerScreen(
                     }
                 }
 
+                val failoverText = playbackState.backupFailoverNotice
+                    ?: if (playbackState.usingBackupStream) "Backup Stream Active" else null
+                if (!failoverText.isNullOrBlank() && !isInPipMode && playbackState.errorMessage == null) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = 12.dp, top = if (controlsVisible) 52.dp else 12.dp)
+                            .testTag("player_backup_failover_badge"),
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xCC0F172A),
+                        border = BorderStroke(1.dp, PrismAmber.copy(alpha = 0.85f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Backup stream active",
+                                tint = PrismAmber,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = failoverText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PureWhite,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
                 // ExoPlayer Overlay Controls
                 androidx.compose.animation.AnimatedVisibility(
                     visible = controlsVisible && !isInPipMode && playbackState.errorMessage == null && !uiState.sleepTimerPausedNotice,

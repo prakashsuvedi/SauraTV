@@ -41,7 +41,18 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import type { AudioProgressEntry } from "./components/RealAudioStoriesPanel";
+import type {
+  AudioProgressEntry,
+  RealAudioStoryEpisode,
+  RealAudioStoryShow,
+} from "./components/RealAudioStoriesPanel";
+import {
+  deleteOfflineAudio,
+  downloadAudioOffline,
+  loadOfflineAudioIndex,
+  resolveOfflineAudioObjectUrl,
+  type OfflineAudioEntry,
+} from "./services/offlineAudio";
 import { ComedyVaultView } from "./components/ComedyVaultView";
 import { FlagBadge } from "./components/FlagBadge";
 import { GlobalCommandModal } from "./components/GlobalCommandModal";
@@ -119,7 +130,6 @@ import {
 } from "./services/shardClient";
 import type {
   CatalogItem,
-  CatalogMeta,
   CriticReviewFeedItem,
   CuratedMovieRanking,
   DailyHabitStats,
@@ -203,6 +213,54 @@ function formatAudioClock(sec: number): string {
   return `${m}:${String(rem).padStart(2, "0")}`;
 }
 
+function formatHeroGreeting(
+  user: User | null,
+  profileDisplayName: string,
+  daypartMood: "MORNING" | "AFTERNOON" | "EVENING" | "NIGHT",
+  daypartTitle: string,
+  daypartSubtitle: string
+): { salutation: string; eyebrow: string; subtitle: string } {
+  const timeWord =
+    daypartMood === "MORNING"
+      ? "Good morning"
+      : daypartMood === "AFTERNOON"
+      ? "Good afternoon"
+      : "Good evening";
+
+  const googleName = (user?.displayName || "").trim();
+  const emailLocal = (user?.email?.split("@")[0] || "").trim();
+  const emailFirst = (emailLocal.split(/[._-]+/).filter(Boolean)[0] || "").replace(/\d+$/g, "");
+  const cleanProfile =
+    profileDisplayName && !/^(my profile|guest|viewer)$/i.test(profileDisplayName.trim())
+      ? profileDisplayName.trim()
+      : "";
+
+  const candidate =
+    (googleName && !/^(account|guest|user)$/i.test(googleName) ? googleName : "") ||
+    cleanProfile ||
+    emailFirst;
+
+  const capitalize = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "");
+  let formattedName = "";
+  if (candidate) {
+    const honorific = candidate.match(/^(Mr\.?|Ms\.?|Mrs\.?|Dr\.?)\s+([A-Za-zÀ-ÿ]+)/i);
+    if (honorific) {
+      formattedName = `${honorific[1].replace(/\.?$/, ".")} ${capitalize(honorific[2])}`;
+    } else {
+      const firstToken = candidate.split(/\s+/)[0] || "";
+      if (firstToken) {
+        formattedName = `Mr. ${capitalize(firstToken)}`;
+      }
+    }
+  }
+
+  return {
+    salutation: formattedName ? `${timeWord}, ${formattedName}` : `${timeWord}, Welcome to SauraTV`,
+    eyebrow: `${daypartTitle} • Curated Spotlight`,
+    subtitle: daypartSubtitle,
+  };
+}
+
 const DEFAULT_PROFILE: ViewerProfile = {
   id: "prof_main",
   displayName: "My Profile",
@@ -275,7 +333,6 @@ export function App() {
   const [audioInitialSubTab, setAudioInitialSubTab] = useState<"RADIO" | "PODCASTS" | "STORIES">("RADIO");
   const [radarKindFilter, setRadarKindFilter] = useState<"ALL" | "MOVIE" | "SERIES">("ALL");
 
-  const [catalogMeta, setCatalogMeta] = useState<CatalogMeta | null>(null);
   const [homeShard, setHomeShard] = useState<HomeShard | null>(null);
   const [baseCatalog, setBaseCatalog] = useState<CatalogItem[]>([]);
   const [freeVaultItems, setFreeVaultItems] = useState<CatalogItem[]>([]);
@@ -372,6 +429,7 @@ export function App() {
   );
 
   const [activePlayerItem, setActivePlayerItem] = useState<CatalogItem | null>(null);
+  const [playerFailoverNotice, setPlayerFailoverNotice] = useState<string | null>(null);
   const [activeAudioItem, setActiveAudioItem] = useState<CatalogItem | null>(null);
   const [audioQueue, setAudioQueue] = useState<CatalogItem[]>([]);
   const [audioHistory, setAudioHistory] = useState<CatalogItem[]>([]);
@@ -382,12 +440,22 @@ export function App() {
   const [audioDurationSec, setAudioDurationSec] = useState(0);
   const [audioIsPlaying, setAudioIsPlaying] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [audioSleepPresetMin, setAudioSleepPresetMin] = useState<number | null>(null);
+  const [audioSleepEndOfEpisode, setAudioSleepEndOfEpisode] = useState(false);
+  const [audioSleepRemainingSec, setAudioSleepRemainingSec] = useState<number | null>(null);
+  const [offlineAudioMap, setOfflineAudioMap] = useState<Record<string, OfflineAudioEntry>>(() =>
+    loadOfflineAudioIndex()
+  );
+  const [downloadingAudioMap, setDownloadingAudioMap] = useState<Record<string, number>>({});
   const [heroIndex, setHeroIndex] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [kidsModeLocked, setKidsModeLocked] = useState(false);
   const [newWatchlistName, setNewWatchlistName] = useState("");
 
   const miniAudioRef = useRef<HTMLAudioElement | null>(null);
+  const offlineBlobUrlRef = useRef<string | null>(null);
+  const autoFailoverHopRef = useRef<number>(0);
+  const failedStreamIdsRef = useRef<Set<string>>(new Set());
   const lastAudioSaveMsRef = useRef<number>(0);
   const pendingAudioResumeIdRef = useRef<string | null>(null);
   const mergedForUidRef = useRef<string | null>(null);
@@ -578,9 +646,8 @@ export function App() {
     async function load() {
       try {
         // 1) Always load lightweight meta + home shards immediately for fast First Paint.
-        const { meta, home } = await loadBootShards();
+        const { home } = await loadBootShards();
         if (!active) return;
-        if (meta) setCatalogMeta(meta);
         if (home) {
           setHomeShard(home);
           const bootItems: CatalogItem[] = [
@@ -1040,6 +1107,17 @@ export function App() {
   }, [allCatalog, criticFeed, lastVisitMs]);
 
   const daypart = useMemo(() => getDaypartGreeting(), []);
+  const heroGreeting = useMemo(
+    () =>
+      formatHeroGreeting(
+        currentUser,
+        activeProfile.displayName,
+        daypart.mood,
+        daypart.title,
+        daypart.subtitle
+      ),
+    [currentUser, activeProfile.displayName, daypart.mood, daypart.title, daypart.subtitle]
+  );
 
   const mergedStudyNotes = useMemo(() => {
     const map = new Map<string, StudyGroupNote>();
@@ -1162,8 +1240,15 @@ export function App() {
     [showToast]
   );
 
+  const handleLaunchPlayerItem = useCallback((item: CatalogItem) => {
+    autoFailoverHopRef.current = 0;
+    setPlayerFailoverNotice(null);
+    setActivePlayerItem(item);
+  }, []);
+
   const handleReportDeadStream = useCallback(
     (dead: CatalogItem) => {
+      failedStreamIdsRef.current.add(dead.id);
       setQuarantinedIds((prev) => {
         const next = new Set(prev);
         next.add(dead.id);
@@ -1173,17 +1258,65 @@ export function App() {
         (c) =>
           c.id !== dead.id &&
           !quarantinedIds.has(c.id) &&
+          !failedStreamIdsRef.current.has(c.id) &&
           c.healthStatus !== "QUARANTINED" &&
           c.sourceType === dead.sourceType &&
           (c.category === dead.category || c.regionPillar === dead.regionPillar)
       );
       if (replacement) {
+        setPlayerFailoverNotice(`Switched from ${dead.name}`);
         setActivePlayerItem(replacement);
         showToast(`Reported ${dead.name} — switched to ${replacement.name}`);
       } else {
         setActivePlayerItem(null);
         showToast(`Reported & quarantined ${dead.name}`);
       }
+    },
+    [allCatalog, quarantinedIds, showToast]
+  );
+
+  const handleAutoFailoverStream = useCallback(
+    (failedItem: CatalogItem): boolean => {
+      failedStreamIdsRef.current.add(failedItem.id);
+      if (autoFailoverHopRef.current >= 3) {
+        return false;
+      }
+      const candidates = allCatalog.filter(
+        (c) =>
+          c.id !== failedItem.id &&
+          !quarantinedIds.has(c.id) &&
+          !failedStreamIdsRef.current.has(c.id) &&
+          c.healthStatus !== "QUARANTINED" &&
+          c.sourceType === failedItem.sourceType &&
+          c.streamUrl &&
+          c.streamUrl !== failedItem.streamUrl
+      );
+      if (candidates.length === 0) return false;
+      const scored = candidates
+        .map((c) => {
+          let score = c.valueScore || 50;
+          if (c.category.toLowerCase() === failedItem.category.toLowerCase()) {
+            score += 45;
+          }
+          if (c.language.toLowerCase() === failedItem.language.toLowerCase()) {
+            score += 30;
+          }
+          if (c.regionPillar === failedItem.regionPillar) {
+            score += 20;
+          }
+          if (c.verificationStatus === "VERIFIED") {
+            score += 25;
+          }
+          return { item: c, score };
+        })
+        .sort((a, b) => b.score - a.score);
+      const best = scored[0]?.item;
+      if (!best) return false;
+      autoFailoverHopRef.current += 1;
+      setPlayerFailoverNotice(`Auto backup from ${failedItem.name}`);
+      setActivePlayerItem(best);
+      showToast(`Stream unavailable — auto-switched to ${best.name}`);
+      return true;
     },
     [allCatalog, quarantinedIds, showToast]
   );
@@ -1223,6 +1356,117 @@ export function App() {
     [currentUser]
   );
 
+  const handleSetAudioSleepTimerMinutes = useCallback(
+    (minutes: number) => {
+      setAudioSleepEndOfEpisode(false);
+      if (minutes <= 0) {
+        setAudioSleepPresetMin(null);
+        setAudioSleepRemainingSec(null);
+        if (miniAudioRef.current) miniAudioRef.current.volume = 1;
+        return;
+      }
+      setAudioSleepPresetMin(minutes);
+      setAudioSleepRemainingSec(minutes * 60);
+      if (miniAudioRef.current) miniAudioRef.current.volume = 1;
+      showToast(`Sleep timer set for ${minutes} min (8s gentle fade-out)`);
+    },
+    [showToast]
+  );
+
+  const handleSetAudioSleepTimerEndOfEpisode = useCallback(
+    (enabled: boolean) => {
+      setAudioSleepPresetMin(null);
+      setAudioSleepRemainingSec(null);
+      if (miniAudioRef.current) miniAudioRef.current.volume = 1;
+      setAudioSleepEndOfEpisode(enabled);
+      if (enabled) {
+        showToast("Will pause cleanly at end of current episode");
+      }
+    },
+    [showToast]
+  );
+
+  // Smooth volume fade-out & auto-pause for Audio Sleep Timer
+  useEffect(() => {
+    if (audioSleepRemainingSec === null) return;
+    if (!audioIsPlaying) return;
+    const id = window.setInterval(() => {
+      setAudioSleepRemainingSec((prev) => {
+        if (prev === null) return null;
+        const next = prev - 1;
+        const el = miniAudioRef.current;
+        if (el) {
+          if (next <= 8 && next > 0) {
+            el.volume = Math.max(0.06, Math.min(1, next / 8));
+          } else if (next > 8 && el.volume < 0.99) {
+            el.volume = 1;
+          }
+        }
+        if (next <= 0) {
+          if (el) {
+            if (activeAudioItem) {
+              persistAudioProgress(activeAudioItem, el.currentTime || 0, el.duration || 0, false);
+            }
+            el.pause();
+            el.volume = 1;
+          }
+          setAudioSleepPresetMin(null);
+          showToast("Sleep timer paused audio cleanly — position saved");
+          return null;
+        }
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [audioSleepRemainingSec !== null, audioIsPlaying, activeAudioItem, persistAudioProgress, showToast]);
+
+  const handleDownloadOfflineEpisode = useCallback(
+    async (show: RealAudioStoryShow, ep: RealAudioStoryEpisode) => {
+      if (downloadingAudioMap[ep.id] !== undefined) return;
+      setDownloadingAudioMap((prev) => ({ ...prev, [ep.id]: 1 }));
+      try {
+        const saved = await downloadAudioOffline(
+          {
+            episodeId: ep.id,
+            showId: show.id,
+            showTitle: show.title,
+            title: ep.title,
+            author: show.author,
+            artworkUrl: show.artworkUrl,
+            language: show.language,
+            genre: show.genre,
+            durationLabel: ep.durationLabel,
+            audioUrl: ep.audioUrl,
+          },
+          (raw) => (isBackendProxyLikelyAvailable() ? apiUrl(`/api/proxy/stream?url=${encodeURIComponent(raw)}`) : null),
+          (pct) => {
+            setDownloadingAudioMap((prev) => ({ ...prev, [ep.id]: pct }));
+          }
+        );
+        setOfflineAudioMap((prev) => ({ ...prev, [saved.episodeId]: saved }));
+        showToast(`Saved "${ep.title.slice(0, 32)}" for offline listening`);
+      } catch {
+        showToast("Offline download blocked by remote host CORS or network error");
+      } finally {
+        setDownloadingAudioMap((prev) => {
+          const next = { ...prev };
+          delete next[ep.id];
+          return next;
+        });
+      }
+    },
+    [downloadingAudioMap, showToast]
+  );
+
+  const handleDeleteOfflineEpisode = useCallback(
+    async (episodeId: string, audioUrl: string) => {
+      const next = await deleteOfflineAudio(episodeId, audioUrl);
+      setOfflineAudioMap(next);
+      showToast("Removed offline audio download");
+    },
+    [showToast]
+  );
+
   const handlePlayAudio = useCallback(
     (item: CatalogItem, pushHistory = true) => {
       if (activeAudioItem && activeAudioItem.id !== item.id && miniAudioRef.current) {
@@ -1239,15 +1483,35 @@ export function App() {
       setAudioCurrentSec(0);
       setAudioDurationSec(0);
       lastAudioSaveMsRef.current = Date.now();
-      if (miniAudioRef.current) {
+
+      const startElement = (resolvedSrc: string, usingOfflineBlob = false) => {
+        const el = miniAudioRef.current;
+        if (!el) return;
+        if (offlineBlobUrlRef.current && offlineBlobUrlRef.current !== resolvedSrc) {
+          URL.revokeObjectURL(offlineBlobUrlRef.current);
+          offlineBlobUrlRef.current = null;
+        }
+        if (usingOfflineBlob) {
+          offlineBlobUrlRef.current = resolvedSrc;
+        }
+        el.volume = 1;
+        el.src = resolvedSrc;
+        el.playbackRate = playbackRate;
+        el.play().catch(() => {});
+      };
+
+      void resolveOfflineAudioObjectUrl(item.streamUrl).then((blobUrl) => {
+        if (blobUrl) {
+          startElement(blobUrl, true);
+          return;
+        }
         const isDirectAudio = /\.(mp3|m4a|aac|ogg|wav)(\?|$)/i.test(item.streamUrl);
-        miniAudioRef.current.src =
+        const networkUrl =
           !isDirectAudio && isBackendProxyLikelyAvailable()
             ? apiUrl(`/api/proxy/stream?url=${encodeURIComponent(item.streamUrl)}`)
             : item.streamUrl;
-        miniAudioRef.current.playbackRate = playbackRate;
-        miniAudioRef.current.play().catch(() => {});
-      }
+        startElement(networkUrl, false);
+      });
     },
     [activeAudioItem, persistAudioProgress, playbackRate]
   );
@@ -1594,12 +1858,25 @@ export function App() {
       {/* Collapsible Desktop Navigation Sidebar */}
       <aside className="nav-rail" aria-label="Main navigation">
         <div className="brand-lockup">
-          <img
-            src="./sauratv-logo.png"
-            alt="SauraTV Logo"
-            className="brand-logo"
+          <div
+            className="brand-logo-frame"
             onClick={() => setActiveTab(kidsModeLocked ? "KIDS" : "HOME")}
-          />
+            role="button"
+            tabIndex={0}
+            aria-label="Go to SauraTV Home"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setActiveTab(kidsModeLocked ? "KIDS" : "HOME");
+              }
+            }}
+          >
+            <img
+              src="./sauratv-logo.png"
+              alt="SauraTV Logo"
+              className="brand-logo"
+            />
+          </div>
           <button
             type="button"
             className="sidebar-toggle-btn"
@@ -1728,94 +2005,84 @@ export function App() {
 
         {activeTab === "HOME" && (
           <div className="page-container">
-            <div className="daypart-banner">
-              <div>
-                <h1 style={{ margin: 0, fontSize: 22 }}>{daypart.title}</h1>
-                <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 2 }}>
-                  {daypart.subtitle}
-                </div>
-              </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                {catalogMeta?.generatedAt && (
-                  <span className="critic-chip" title="Automatic daily GitHub Actions catalog refresh">
-                    Updated {formatRelativeTime(catalogMeta.generatedAt)}
-                  </span>
-                )}
-                {newSinceLastVisitCount > 0 && (
-                  <span className="badge verified">
-                    +{newSinceLastVisitCount} New Since Last Visit
-                  </span>
-                )}
-                {habitStats.streakFreezeAvailable && (
-                  <span className="critic-chip" title="1 Streak Freeze protects your daily streak">
-                    Streak Freeze Ready
-                  </span>
-                )}
-              </div>
-            </div>
-
             {catalogLoading && !activeHero ? (
               <HeroSkeleton />
             ) : activeHero ? (
               <section className="hero-banner">
                 <div className="hero-content">
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <span className="badge live">
-                      {activeHero.sourceType === "LIVE_TV" ? "LIVE NOW" : "TOP VALUE"}
-                    </span>
-                    <span className="badge quality">
-                      <FlagBadge code={regionFlagCode(activeHero.regionPillar)} countryName={regionLabel(activeHero.regionPillar)} showLabel size={12} />
-                    </span>
-                    <span className="badge verified">
-                      Val {Math.round(activeHero.valueScore || activeHero.ratingScore * 18)}
-                    </span>
+                  <div className="hero-greeting-header">
+                    <div className="hero-greeting-eyebrow">
+                      <span className="hero-greeting-dot" aria-hidden="true" />
+                      <span>{heroGreeting.eyebrow}</span>
+                      {heroItems.length > 1 && (
+                        <span style={{ color: "var(--text-muted)", fontWeight: 700 }}>
+                          • {(heroIndex % heroItems.length) + 1}/{heroItems.length}
+                        </span>
+                      )}
+                    </div>
+                    <h1 className="hero-greeting-title display-font">{heroGreeting.salutation}</h1>
+                    <p className="hero-greeting-sub">{heroGreeting.subtitle}</p>
                   </div>
-                  <h2 style={{ margin: 0, fontSize: 32 }}>{activeHero.name}</h2>
-                  <p style={{ margin: 0, color: "var(--text-muted)", maxWidth: 520, fontSize: 14, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-                    <FlagBadge code={activeHero.countryCode} countryName={activeHero.countryName} size={13} />
-                    <span>
-                      {activeHero.language} • {activeHero.category} —{" "}
-                      {activeHero.description || activeHero.probeSummary}
-                    </span>
-                  </p>
-                  <div style={{ display: "flex", gap: 10, marginTop: 6, flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      className="pill-btn primary"
-                      onClick={() => {
-                        addHabitMinutes(2);
-                        setActivePlayerItem(activeHero);
-                      }}
-                    >
-                      <Play size={15} /> Watch Now
-                    </button>
-                    <button
-                      type="button"
-                      className="pill-btn"
-                      onClick={() => void handleToggleFavorite(activeHero)}
-                    >
-                      <Heart size={15} /> {favoriteIds.has(activeHero.id) ? "Saved" : "Save"}
-                    </button>
-                    <button
-                      type="button"
-                      className="pill-btn"
-                      onClick={() => handleQuickVote(activeHero.id, "UP")}
-                      aria-label="Worth Watching"
-                    >
-                      <ThumbsUp
-                        size={14}
-                        color={quickVotes[activeHero.id] === "UP" ? "#22C58B" : undefined}
-                      />{" "}
-                      Worth It
-                    </button>
-                    <button
-                      type="button"
-                      className="pill-btn"
-                      onClick={() => handleShareLink(activeHero.name, activeHero.id)}
-                      aria-label="Share"
-                    >
-                      <Share2 size={14} /> Share
-                    </button>
+
+                  <div className="hero-spotlight-body">
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <span className="badge live">
+                        {activeHero.sourceType === "LIVE_TV" ? "LIVE NOW" : "TOP VALUE"}
+                      </span>
+                      <span className="badge quality">
+                        <FlagBadge code={regionFlagCode(activeHero.regionPillar)} countryName={regionLabel(activeHero.regionPillar)} showLabel size={12} />
+                      </span>
+                      <span className="badge verified">
+                        Val {Math.round(activeHero.valueScore || activeHero.ratingScore * 18)}
+                      </span>
+                    </div>
+                    <h2 style={{ margin: 0, fontSize: 30, lineHeight: 1.15 }}>{activeHero.name}</h2>
+                    <p style={{ margin: 0, color: "var(--text-muted)", maxWidth: 520, fontSize: 13.5, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, lineHeight: 1.45 }}>
+                      <FlagBadge code={activeHero.countryCode} countryName={activeHero.countryName} size={13} />
+                      <span>
+                        {activeHero.language} • {activeHero.category} —{" "}
+                        {activeHero.description || activeHero.probeSummary}
+                      </span>
+                    </p>
+                    <div style={{ display: "flex", gap: 10, marginTop: 6, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="pill-btn primary"
+                        onClick={() => {
+                          addHabitMinutes(2);
+                          handleLaunchPlayerItem(activeHero);
+                        }}
+                      >
+                        <Play size={15} /> Watch Now
+                      </button>
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        onClick={() => void handleToggleFavorite(activeHero)}
+                      >
+                        <Heart size={15} /> {favoriteIds.has(activeHero.id) ? "Saved" : "Save"}
+                      </button>
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        onClick={() => handleQuickVote(activeHero.id, "UP")}
+                        aria-label="Worth Watching"
+                      >
+                        <ThumbsUp
+                          size={14}
+                          color={quickVotes[activeHero.id] === "UP" ? "#22C58B" : undefined}
+                        />{" "}
+                        Worth It
+                      </button>
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        onClick={() => handleShareLink(activeHero.name, activeHero.id)}
+                        aria-label="Share"
+                      >
+                        <Share2 size={14} /> Share
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div className="hero-media">
@@ -1846,16 +2113,30 @@ export function App() {
               </section>
             ) : null}
 
-            {/* Daily Habit Streak, Mood Shortcuts & Instant Resume */}
-            <section className="glass-panel" style={{ padding: 16, marginBottom: 20, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 14 }}>
-              <div style={{ flex: 1, minWidth: 230 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
-                  <span className="badge verified">🔥 {habitStats.currentStreakDays}-Day Habit Streak</span>
-                  <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    {habitStats.dailyActiveMinutes} / 15 min daily goal
-                  </span>
+            {/* Unified Home Concierge Bar (Habit Streak & Quick Hubs) */}
+            <section
+              className="glass-panel"
+              style={{
+                padding: "13px 18px",
+                marginBottom: 18,
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 14,
+              }}
+            >
+              <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                  <span className="badge verified">🔥 {habitStats.currentStreakDays}d Habit Streak</span>
+                  <strong style={{ fontSize: 13.5 }}>
+                    {habitStats.dailyActiveMinutes}/15m daily watch goal
+                  </strong>
+                  {newSinceLastVisitCount > 0 && (
+                    <span className="critic-chip">+{newSinceLastVisitCount} New Drops</span>
+                  )}
                 </div>
-                <div className="consensus-track">
+                <div className="consensus-track" style={{ maxWidth: 340 }}>
                   <div
                     className="consensus-fill"
                     style={{ width: `${Math.min(100, Math.round((habitStats.dailyActiveMinutes / 15) * 100))}%` }}
@@ -1864,30 +2145,33 @@ export function App() {
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button type="button" className="pill-btn primary" onClick={triggerInstantPlay}>
-                  <Zap size={14} /> {continueWatchingItems[0] ? `Resume ${continueWatchingItems[0].item.name.slice(0, 18)}` : "One-Tap Instant Play"}
+                  <Zap size={14} /> {continueWatchingItems[0] ? `Resume ${continueWatchingItems[0].item.name.slice(0, 18)}` : "Instant Play"}
                 </button>
                 <button
                   type="button"
-                  className="pill-btn"
-                  onClick={() => {
-                    setAudioInitialSubTab("PODCASTS");
-                    setActiveTab("AUDIO_STORIES");
-                  }}
-                >
-                  <Mic size={14} /> Podcasts
-                </button>
-                <button
-                  type="button"
-                  className="pill-btn"
+                  className="pill-btn compact"
                   onClick={() => {
                     setAudioInitialSubTab("STORIES");
                     setActiveTab("AUDIO_STORIES");
                   }}
                 >
-                  <Moon size={14} /> Bedtime Stories
+                  <Moon size={13} /> Bedtime Stories
                 </button>
-                <button type="button" className="pill-btn" onClick={() => setActiveTab("REVIEWS")}>
-                  <Newspaper size={14} /> Critic Reviews
+                <button
+                  type="button"
+                  className="pill-btn compact"
+                  onClick={() => {
+                    setAudioInitialSubTab("PODCASTS");
+                    setActiveTab("AUDIO_STORIES");
+                  }}
+                >
+                  <Mic size={13} /> Podcasts
+                </button>
+                <button type="button" className="pill-btn compact" onClick={() => setActiveTab("STUDY")}>
+                  Study Lounge
+                </button>
+                <button type="button" className="pill-btn compact" onClick={() => setActiveTab("REVIEWS")}>
+                  <Newspaper size={13} /> Reviews
                 </button>
               </div>
             </section>
@@ -1896,47 +2180,166 @@ export function App() {
               <GridSkeleton count={6} ratio="ratio-wide" />
             )}
 
-            {freshDropItems.length > 0 &&
-              renderMediaRail("Fresh Drops Today (Balanced NP • IN • West • Global)", freshDropItems, "CINEMA", "wide")}
-
-            {allPlayableCinemaMovies.some((m) => m.category === "South Hindi Dub") && (
+            {continueWatchingItems.length > 0 && (
               <section>
                 <div className="section-header">
-                  <h2 style={{ margin: 0, fontSize: 19 }}>South Indian • Malayalam, Telugu &amp; Tamil (Hindi Dubbed)</h2>
+                  <h2 style={{ margin: 0, fontSize: 19 }}>Continue Watching</h2>
+                </div>
+                <div className="rail-scroll wide-rail">
+                  {continueWatchingItems.map(({ history, item }) => {
+                    const pct =
+                      history.durationMs > 0
+                        ? Math.min(100, Math.round((history.positionMs / history.durationMs) * 100))
+                        : 15;
+                    return (
+                      <div
+                        key={item.id}
+                        className="media-card"
+                        onClick={() => handleLaunchPlayerItem(item)}
+                      >
+                        <div className="thumb-wrap ratio-wide">
+                          <SmartMediaImage
+                            src={item.posterUrl || item.logoUrl}
+                            alt={item.name}
+                            category={buildCategoryLabel(item)}
+                            aspectClass="WIDESCREEN_16_9"
+                          />
+                          <div className="thumb-play-overlay" aria-hidden="true">
+                            <div className="thumb-play-circle">
+                              <Play size={18} fill="currentColor" />
+                            </div>
+                          </div>
+                        </div>
+                        <div className="progress-bar-track">
+                          <div className="progress-bar-fill" style={{ width: `${pct}%` }} />
+                        </div>
+                        <div className="card-body">
+                          <div className="card-title">{item.name}</div>
+                          <div className="card-meta" style={{ color: "var(--accent-soft)" }}>
+                            {pct}% watched
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {Object.keys(offlineAudioMap).length > 0 && (
+              <section>
+                <div className="section-header">
+                  <h2 style={{ margin: 0, fontSize: 19 }}>Saved Offline Stories</h2>
                   <button
                     type="button"
                     className="pill-btn compact"
                     onClick={() => {
-                      setCinemaSubTab("SOUTH_DUB");
-                      setActiveTab("CINEMA");
+                      setAudioInitialSubTab("STORIES");
+                      setActiveTab("AUDIO_STORIES");
                     }}
                   >
-                    View All Dubbed
+                    Manage Offline ({Object.keys(offlineAudioMap).length})
                   </button>
                 </div>
-                <div className="rail-scroll wide-rail">
-                  {allPlayableCinemaMovies
-                    .filter((m) => m.category === "South Hindi Dub")
-                    .slice(0, 16)
-                    .map((item) => (
+                <div className="rail-scroll square-rail">
+                  {Object.values(offlineAudioMap)
+                    .slice(0, 12)
+                    .map((off) => (
                       <div
-                        key={`sd_${item.id}`}
+                        key={`home_offline_${off.episodeId}`}
                         className="media-card"
-                        onClick={() => {
-                          addHabitMinutes(2);
-                          setActivePlayerItem(item);
-                        }}
+                        onClick={() =>
+                          handlePlayAudio({
+                            id: off.episodeId,
+                            name: `${off.title} — ${off.showTitle}`,
+                            countryCode: "in",
+                            countryName: "Offline",
+                            flagEmoji: "🎧",
+                            category: off.genre,
+                            streamUrl: off.audioUrl,
+                            logoUrl: off.artworkUrl,
+                            posterUrl: off.artworkUrl,
+                            language: off.language,
+                            audioLanguages: off.language,
+                            maturityRating: "PG",
+                            isFeatured: false,
+                            sourceOrigin: off.author,
+                            sourceType: "PODCAST",
+                            durationLabel: off.durationLabel,
+                            creatorHandle: off.author,
+                            description: "",
+                            qualityLabel: "OFFLINE",
+                            ratingScore: 4.8,
+                            releaseYear: 2026,
+                            genresCsv: off.genre,
+                            hasCaptions: false,
+                            probeSummary: "Saved Offline",
+                            reviewCount: 0,
+                            curatedRank: 1,
+                            acclaimBadge: "Offline",
+                            verificationStatus: "VERIFIED",
+                            healthStatus: "PASS",
+                            regionPillar: "GLOBAL",
+                          })
+                        }
                       >
-                        {renderUniformThumb(item, item.acclaimBadge || item.qualityLabel, "WIDESCREEN_16_9")}
+                        <div className="thumb-wrap ratio-square">
+                          <SmartMediaImage
+                            src={off.artworkUrl}
+                            alt={off.title}
+                            category={off.genre}
+                            aspectClass="SQUARE_1_1"
+                          />
+                          <div className="thumb-vignette" />
+                          <span className="card-micro-badge verified">Offline</span>
+                        </div>
                         <div className="card-body">
-                          <div className="card-title">{item.name}</div>
-                          <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                            <FlagBadge code={item.countryCode} countryName={item.countryName} size={12} />
-                            <span>{item.sourceOrigin} • ★ {item.ratingScore.toFixed(1)}</span>
-                          </div>
+                          <div className="card-title">{off.title}</div>
+                          <div className="card-meta">{off.showTitle}</div>
                         </div>
                       </div>
                     ))}
+                </div>
+              </section>
+            )}
+
+            {freshDropItems.length > 0 &&
+              renderMediaRail("Fresh Drops Today (NP • IN • West • Global)", freshDropItems, "CINEMA", "wide")}
+
+            {renderMediaRail("Verified Live TV Broadcasts", liveTvItems, "LIVE_TV", "wide")}
+
+            {recentPositiveMovies.length > 0 && (
+              <section>
+                <div className="section-header">
+                  <h2 style={{ margin: 0, fontSize: 19 }}>
+                    Recent Movies • Wide Positive Reviews (80%+)
+                  </h2>
+                  <button type="button" className="pill-btn compact" onClick={() => setActiveTab("CINEMA")}>
+                    All Cinema
+                  </button>
+                </div>
+                <div className="rail-scroll wide-rail">
+                  {recentPositiveMovies.slice(0, 14).map((item) => {
+                    const pct = item.criticPositivePct ?? Math.min(98, Math.round(item.ratingScore * 20));
+                    return (
+                      <div
+                        key={`pos_${item.id}`}
+                        className="media-card"
+                        onClick={() => {
+                          addHabitMinutes(2);
+                          handleLaunchPlayerItem(item);
+                        }}
+                      >
+                        {renderUniformThumb(item, `${pct}% +`, "WIDESCREEN_16_9")}
+                        <div className="card-body">
+                          <div className="card-title">{item.name}</div>
+                          <div className="card-meta">
+                            {item.releaseYear} • {item.language} • ★ {item.ratingScore.toFixed(1)}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             )}
@@ -1993,23 +2396,77 @@ export function App() {
               </section>
             )}
 
-            {podcastShows.length > 0 && (
+            {allPlayableCinemaMovies.some((m) => m.category === "South Hindi Dub") && (
               <section>
                 <div className="section-header">
-                  <h2 style={{ margin: 0, fontSize: 19 }}>Top Podcast Shows</h2>
+                  <h2 style={{ margin: 0, fontSize: 19 }}>South Indian &bull; Hindi Dubbed</h2>
                   <button
                     type="button"
                     className="pill-btn compact"
                     onClick={() => {
-                      setAudioInitialSubTab("PODCASTS");
-                      setActiveTab("AUDIO_STORIES");
+                      setCinemaSubTab("SOUTH_DUB");
+                      setActiveTab("CINEMA");
                     }}
                   >
-                    Podcast Hub ({podcastShows.length})
+                    View All Dubbed
                   </button>
                 </div>
+                <div className="rail-scroll wide-rail">
+                  {allPlayableCinemaMovies
+                    .filter((m) => m.category === "South Hindi Dub")
+                    .slice(0, 14)
+                    .map((item) => (
+                      <div
+                        key={`sd_${item.id}`}
+                        className="media-card"
+                        onClick={() => {
+                          addHabitMinutes(2);
+                          handleLaunchPlayerItem(item);
+                        }}
+                      >
+                        {renderUniformThumb(item, item.acclaimBadge || item.qualityLabel, "WIDESCREEN_16_9")}
+                        <div className="card-body">
+                          <div className="card-title">{item.name}</div>
+                          <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                            <FlagBadge code={item.countryCode} countryName={item.countryName} size={12} />
+                            <span>{item.sourceOrigin} • ★ {item.ratingScore.toFixed(1)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </section>
+            )}
+
+            {podcastShows.length > 0 && (
+              <section>
+                <div className="section-header">
+                  <h2 style={{ margin: 0, fontSize: 19 }}>Podcast Shows &amp; Audio Stories</h2>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="pill-btn compact"
+                      onClick={() => {
+                        setAudioInitialSubTab("STORIES");
+                        setActiveTab("AUDIO_STORIES");
+                      }}
+                    >
+                      Night Stories
+                    </button>
+                    <button
+                      type="button"
+                      className="pill-btn compact"
+                      onClick={() => {
+                        setAudioInitialSubTab("PODCASTS");
+                        setActiveTab("AUDIO_STORIES");
+                      }}
+                    >
+                      Podcast Hub ({podcastShows.length})
+                    </button>
+                  </div>
+                </div>
                 <div className="rail-scroll square-rail">
-                  {podcastShows.slice(0, 14).map((pod) => (
+                  {podcastShows.slice(0, 12).map((pod) => (
                     <div
                       key={pod.id}
                       className="media-card"
@@ -2041,132 +2498,12 @@ export function App() {
               </section>
             )}
 
-            {criticFeed.length > 0 && (
-              <section>
-                <div className="section-header">
-                  <h2 style={{ margin: 0, fontSize: 19 }}>Live Critic & Press Reviews</h2>
-                  <button type="button" className="pill-btn compact" onClick={() => setActiveTab("REVIEWS")}>
-                    All Reviews ({criticFeed.length})
-                  </button>
-                </div>
-                <div className="rail-scroll wide-rail">
-                  {criticFeed.slice(0, 12).map((item) => (
-                    <a
-                      key={item.id}
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="media-card"
-                      style={{ padding: 14, gap: 8, textDecoration: "none" }}
-                    >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                        <span className="badge quality">{item.sourceName}</span>
-                        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                          {formatRelativeTime(item.publishedAtIso)}
-                        </span>
-                      </div>
-                      <div className="card-title">{item.title}</div>
-                      <div style={{ fontSize: 12, color: "var(--text-muted)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                        {item.summary}
-                      </div>
-                      <div style={{ marginTop: "auto", fontSize: 11, color: "var(--accent-soft)", fontWeight: 700, display: "flex", alignItems: "center", gap: 5 }}>
-                        <FlagBadge code={regionFlagCode(item.regionPillar)} countryName={regionLabel(item.regionPillar)} showLabel size={12} />
-                        <span>• Read Source →</span>
-                      </div>
-                    </a>
-                  ))}
-                </div>
-              </section>
-            )}
+            {renderMediaRail("Live FM Radio Stations", radioStations, "AUDIO_STORIES", "square")}
 
-            {continueWatchingItems.length > 0 && (
-              <section>
-                <div className="section-header">
-                  <h2 style={{ margin: 0, fontSize: 19 }}>Continue Watching</h2>
-                </div>
-                <div className="rail-scroll wide-rail">
-                  {continueWatchingItems.map(({ history, item }) => {
-                    const pct =
-                      history.durationMs > 0
-                        ? Math.min(100, Math.round((history.positionMs / history.durationMs) * 100))
-                        : 15;
-                    return (
-                      <div
-                        key={item.id}
-                        className="media-card"
-                        onClick={() => setActivePlayerItem(item)}
-                      >
-                        <div className="thumb-wrap ratio-wide">
-                          <SmartMediaImage
-                            src={item.posterUrl || item.logoUrl}
-                            alt={item.name}
-                            category={buildCategoryLabel(item)}
-                            aspectClass="WIDESCREEN_16_9"
-                          />
-                          <div className="thumb-play-overlay" aria-hidden="true">
-                            <div className="thumb-play-circle">
-                              <Play size={18} fill="currentColor" />
-                            </div>
-                          </div>
-                        </div>
-                        <div className="progress-bar-track">
-                          <div className="progress-bar-fill" style={{ width: `${pct}%` }} />
-                        </div>
-                        <div className="card-body">
-                          <div className="card-title">{item.name}</div>
-                          <div className="card-meta" style={{ color: "var(--accent-soft)" }}>
-                            {pct}% watched
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
-            {/* Step 3: Recent Movies with Wide Positive Reviews (>= 80%, uniform 16:9) */}
-            {recentPositiveMovies.length > 0 && (
-              <section>
-                <div className="section-header">
-                  <h2 style={{ margin: 0, fontSize: 19 }}>
-                    Recent Movies • Wide Positive Reviews (80%+)
-                  </h2>
-                  <button type="button" className="pill-btn compact" onClick={() => setActiveTab("REVIEWS")}>
-                    Reviews Hub
-                  </button>
-                </div>
-                <div className="rail-scroll wide-rail">
-                  {recentPositiveMovies.slice(0, 16).map((item) => {
-                    const pct = item.criticPositivePct ?? Math.min(98, Math.round(item.ratingScore * 20));
-                    return (
-                      <div
-                        key={`pos_${item.id}`}
-                        className="media-card"
-                        onClick={() => {
-                          addHabitMinutes(2);
-                          setActivePlayerItem(item);
-                        }}
-                      >
-                        {renderUniformThumb(item, `${pct}% +`, "WIDESCREEN_16_9")}
-                        <div className="card-body">
-                          <div className="card-title">{item.name}</div>
-                          <div className="card-meta">
-                            {item.releaseYear} • {item.language} • ★ {item.ratingScore.toFixed(1)}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
-            {/* Step 4: Latest Movie & Series Releases Radar (uniform 2:3 posters) */}
             {radarItems.length > 0 && (
               <section>
                 <div className="section-header">
-                  <h2 style={{ margin: 0, fontSize: 19 }}>Latest Movie & Series Release Radar</h2>
+                  <h2 style={{ margin: 0, fontSize: 19 }}>Latest Movie &amp; Series Release Radar</h2>
                   <div style={{ display: "flex", gap: 6 }}>
                     {(["ALL", "MOVIE", "SERIES"] as const).map((k) => (
                       <button
@@ -2183,7 +2520,7 @@ export function App() {
                 <div className="rail-scroll">
                   {radarItems
                     .filter((r) => radarKindFilter === "ALL" || r.mediaKind === radarKindFilter)
-                    .slice(0, 16)
+                    .slice(0, 14)
                     .map((radar) => {
                       return (
                         <div key={radar.id} className="media-card">
@@ -2194,7 +2531,7 @@ export function App() {
                                 ? catalogById.get(radar.playableStreamId)
                                 : undefined;
                               if (linked) {
-                                setActivePlayerItem(linked);
+                                handleLaunchPlayerItem(linked);
                               } else {
                                 window.open(radar.trailerSearchUrl, "_blank", "noopener,noreferrer");
                               }
@@ -2256,19 +2593,18 @@ export function App() {
               </section>
             )}
 
-            {/* Step 5: Study Groups & Open Courses */}
             {(mergedStudyRooms.length > 0 || openStudyCourses.length > 0) && (
               <section>
                 <div className="section-header">
                   <h2 style={{ margin: 0, fontSize: 19 }}>
-                    Study Groups & Open University Courses (MIT • NPTEL • NASA+)
+                    Study Lounge &amp; Open Courses (MIT • NPTEL • NASA+)
                   </h2>
-                  <button type="button" className="pill-btn" onClick={() => setActiveTab("STUDY")}>
+                  <button type="button" className="pill-btn compact" onClick={() => setActiveTab("STUDY")}>
                     Open Lounge
                   </button>
                 </div>
                 <div className="rail-scroll wide-rail">
-                  {mergedStudyRooms.slice(0, 4).map((room) => (
+                  {mergedStudyRooms.slice(0, 3).map((room) => (
                     <div
                       key={room.id}
                       className="media-card"
@@ -2293,7 +2629,7 @@ export function App() {
                       className="media-card"
                       onClick={() => {
                         addHabitMinutes(3);
-                        setActivePlayerItem(course);
+                        handleLaunchPlayerItem(course);
                       }}
                     >
                       {renderUniformThumb(course, course.sourceOrigin.slice(0, 14))}
@@ -2319,21 +2655,16 @@ export function App() {
               </section>
             )}
 
-            {/* Step 6: Live TV (16:9 Stage Plates) & FM Radio (1:1 Square Tiles) */}
-            {renderMediaRail("Verified Live TV Broadcasts", liveTvItems, "LIVE_TV", "wide")}
-            {renderMediaRail("Live FM Radio Stations", radioStations, "AUDIO_STORIES", "square")}
-
-            {/* Step 7: Trending Community Reviews Preview */}
-            {mergedReviews.length > 0 && (
+            {(criticFeed.length > 0 || mergedReviews.length > 0) && (
               <section>
                 <div className="section-header">
-                  <h2 style={{ margin: 0, fontSize: 19 }}>Trending Community Reviews</h2>
-                  <button type="button" className="pill-btn" onClick={() => setActiveTab("REVIEWS")}>
-                    Write Review
+                  <h2 style={{ margin: 0, fontSize: 19 }}>Critic &amp; Community Reviews</h2>
+                  <button type="button" className="pill-btn compact" onClick={() => setActiveTab("REVIEWS")}>
+                    Reviews Hub ({criticFeed.length + mergedReviews.length})
                   </button>
                 </div>
                 <div className="rail-scroll wide-rail">
-                  {mergedReviews.slice(0, 8).map((rev) => (
+                  {mergedReviews.slice(0, 4).map((rev) => (
                     <div
                       key={`hrev_${rev.id}_${rev.streamId}`}
                       className="media-card"
@@ -2358,12 +2689,35 @@ export function App() {
                       </div>
                     </div>
                   ))}
+                  {criticFeed.slice(0, 6).map((item) => (
+                    <a
+                      key={item.id}
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="media-card"
+                      style={{ padding: 14, gap: 8, textDecoration: "none" }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                        <span className="badge quality">{item.sourceName}</span>
+                        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                          {formatRelativeTime(item.publishedAtIso)}
+                        </span>
+                      </div>
+                      <div className="card-title">{item.title}</div>
+                      <div style={{ fontSize: 12, color: "var(--text-muted)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                        {item.summary}
+                      </div>
+                      <div style={{ marginTop: "auto", fontSize: 11, color: "var(--accent-soft)", fontWeight: 700, display: "flex", alignItems: "center", gap: 5 }}>
+                        <FlagBadge code={regionFlagCode(item.regionPillar)} countryName={regionLabel(item.regionPillar)} showLabel size={12} />
+                        <span>• Read Source →</span>
+                      </div>
+                    </a>
+                  ))}
                 </div>
               </section>
             )}
 
-            {/* Step 8: Top Cinema, Sports & Kids */}
-            {renderMediaRail("Top Rated Cinema & Trending", cinemaItems, "CINEMA", "default")}
             {renderMediaRail("Sports & Partner Portals", sportsItems, "LIVE_TV", "wide")}
             {renderMediaRail("Kids & Family Cartoons", kidsItems, "KIDS", "wide")}
           </div>
@@ -2948,11 +3302,21 @@ export function App() {
               audioCurrentSec={audioCurrentSec}
               audioDurationSec={audioDurationSec}
               audioProgress={effectiveAudioProgress}
+              offlineAudioMap={offlineAudioMap}
+              downloadingAudioMap={downloadingAudioMap}
+              sleepPresetMin={audioSleepPresetMin}
+              sleepEndOfEpisode={audioSleepEndOfEpisode}
+              sleepRemainingSec={audioSleepRemainingSec}
+              onSetSleepTimerMinutes={handleSetAudioSleepTimerMinutes}
+              onSetSleepTimerEndOfEpisode={handleSetAudioSleepTimerEndOfEpisode}
+              onDownloadOfflineEpisode={(show, ep) => void handleDownloadOfflineEpisode(show, ep)}
+              onDeleteOfflineEpisode={(id, url) => void handleDeleteOfflineEpisode(id, url)}
               onPlayAudio={handlePlayAudio}
               onPlayAudioWithQueue={handlePlayAudioWithQueue}
               onToggleAudioPlayPause={() => {
                 const el = miniAudioRef.current;
                 if (!el) return;
+                el.volume = 1;
                 if (el.paused) el.play().catch(() => {});
                 else el.pause();
               }}
@@ -2962,7 +3326,7 @@ export function App() {
                 const dur = Number.isFinite(el.duration) ? el.duration : Infinity;
                 el.currentTime = Math.max(0, Math.min(dur, (el.currentTime || 0) + deltaSec));
               }}
-              onOpenWatchPlayer={setActivePlayerItem}
+              onOpenWatchPlayer={handleLaunchPlayerItem}
               onToggleFollow={handleToggleFollow}
               onPlayPodcastEpisode={handlePlayPodcastEpisode}
               onEnqueueEpisode={handleEnqueueEpisode}
@@ -3360,8 +3724,14 @@ export function App() {
         onEnded={(e) => {
           const el = e.currentTarget;
           setAudioIsPlaying(false);
+          el.volume = 1;
           if (activeAudioItem) {
             persistAudioProgress(activeAudioItem, el.duration || el.currentTime || 0, el.duration || 0, true);
+          }
+          if (audioSleepEndOfEpisode) {
+            setAudioSleepEndOfEpisode(false);
+            showToast("Sleep timer paused cleanly at end of episode");
+            return;
           }
           handleSkipQueue();
         }}
@@ -3451,6 +3821,32 @@ export function App() {
               </button>
               <button
                 type="button"
+                className={`audio-speed-btn ${audioSleepRemainingSec !== null || audioSleepEndOfEpisode ? "active" : ""}`}
+                title="Cycle sleep timer (15m / 30m / 60m / End of Ep / Off)"
+                onClick={() => {
+                  if (audioSleepPresetMin === null && !audioSleepEndOfEpisode) {
+                    handleSetAudioSleepTimerMinutes(15);
+                  } else if (audioSleepPresetMin === 15) {
+                    handleSetAudioSleepTimerMinutes(30);
+                  } else if (audioSleepPresetMin === 30) {
+                    handleSetAudioSleepTimerMinutes(60);
+                  } else if (audioSleepPresetMin === 60) {
+                    handleSetAudioSleepTimerEndOfEpisode(true);
+                  } else {
+                    handleSetAudioSleepTimerMinutes(0);
+                    handleSetAudioSleepTimerEndOfEpisode(false);
+                  }
+                }}
+              >
+                <Moon size={11} />{" "}
+                {audioSleepRemainingSec !== null && audioSleepRemainingSec > 0
+                  ? formatAudioClock(audioSleepRemainingSec)
+                  : audioSleepEndOfEpisode
+                  ? "Ep End"
+                  : "Sleep"}
+              </button>
+              <button
+                type="button"
                 className="audio-speed-btn"
                 title="Cycle playback speed"
                 onClick={() => {
@@ -3479,7 +3875,11 @@ export function App() {
                       false
                     );
                     miniAudioRef.current.pause();
+                    miniAudioRef.current.volume = 1;
                   }
+                  setAudioSleepPresetMin(null);
+                  setAudioSleepRemainingSec(null);
+                  setAudioSleepEndOfEpisode(false);
                   setActiveAudioItem(null);
                   setAudioIsPlaying(false);
                 }}
@@ -3536,12 +3936,17 @@ export function App() {
           userRating={userRatings[activePlayerItem.id]}
           nextEpisode={activePlayerNextEpisode}
           similarItems={activePlayerSimilar}
-          onClose={() => setActivePlayerItem(null)}
+          failoverNotice={playerFailoverNotice}
+          onClose={() => {
+            setPlayerFailoverNotice(null);
+            setActivePlayerItem(null);
+          }}
           onToggleFavorite={(item) => void handleToggleFavorite(item)}
           onSaveProgress={handleSaveProgress}
-          onPlayItem={setActivePlayerItem}
+          onPlayItem={handleLaunchPlayerItem}
           onRateItem={(item, score) => void handleRateItem(item, score)}
           onReportDeadStream={handleReportDeadStream}
+          onAutoFailover={handleAutoFailoverStream}
         />
       )}
 
