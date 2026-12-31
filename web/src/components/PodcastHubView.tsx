@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { Bell, CheckCircle2, ListPlus, Mic, Play, Search, Share2, X } from "lucide-react";
-import { formatRelativeTime, regionLabel, searchLiveItunesPodcasts } from "../services/shardClient";
+import { formatRelativeTime, regionFlagCode, regionLabel, searchLiveItunesPodcasts } from "../services/shardClient";
 import type { PodcastEpisode, PodcastShow, RegionFilterMode } from "../types";
+import { FlagBadge } from "./FlagBadge";
 import { SmartMediaImage } from "./SmartMediaImage";
 
 interface PodcastHubViewProps {
@@ -14,6 +15,10 @@ interface PodcastHubViewProps {
   onShare: (title: string, id: string) => void;
   selectedShow: PodcastShow | null;
   onSelectShow: (show: PodcastShow | null) => void;
+}
+
+function showCountryCode(show: PodcastShow): string {
+  return show.countryCode || regionFlagCode(show.regionPillar);
 }
 
 export function PodcastHubView({
@@ -72,20 +77,22 @@ export function PodcastHubView({
         <div className="segmented-control" role="group" aria-label="Podcast region filter">
           {(
             [
-              ["BALANCED_QUOTA", "Balanced"],
-              ["NEPAL", "Nepal"],
-              ["INDIA", "India"],
-              ["WEST", "West"],
-              ["GLOBAL", "Global"],
-            ] as Array<[RegionFilterMode, string]>
-          ).map(([code, label]) => (
+              ["BALANCED_QUOTA", "Balanced", ""],
+              ["NEPAL", "Nepal", "np"],
+              ["INDIA", "India", "in"],
+              ["WEST", "West", "us"],
+              ["GLOBAL", "Global", ""],
+            ] as Array<[RegionFilterMode, string, string]>
+          ).map(([code, label, flagCode]) => (
             <button
               key={code}
               type="button"
               className={`seg-btn ${regionFilter === code ? "active" : ""}`}
               onClick={() => setRegionFilter(code)}
+              style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
             >
-              {label}
+              {code !== "BALANCED_QUOTA" && <FlagBadge code={flagCode} countryName={label} size={13} />}
+              <span>{label}</span>
             </button>
           ))}
         </div>
@@ -175,8 +182,9 @@ export function PodcastHubView({
             <div style={{ flex: 1, minWidth: 240 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
                 <div>
-                  <span className="badge verified" style={{ marginBottom: 8 }}>
-                    {regionLabel(selectedShow.regionPillar)} • {selectedShow.language} • {selectedShow.category}
+                  <span className="badge verified" style={{ marginBottom: 8, gap: 6 }}>
+                    <FlagBadge code={showCountryCode(selectedShow)} countryName={regionLabel(selectedShow.regionPillar)} size={13} />
+                    <span>{regionLabel(selectedShow.regionPillar)} • {selectedShow.language} • {selectedShow.category}</span>
                   </span>
                   <h2 style={{ margin: "4px 0", fontSize: 22 }}>{selectedShow.title}</h2>
                   <div style={{ fontSize: 13, color: "var(--accent-soft)" }}>{selectedShow.author}</div>
@@ -300,10 +308,13 @@ export function PodcastHubView({
               </div>
               <div className="card-body">
                 <div className="card-title">{show.title}</div>
-                <div className="card-meta">
-                  <Mic size={11} style={{ verticalAlign: "middle", marginRight: 3 }} />
-                  {show.language} • {show.category}
-                  {isFollowed ? " • ✓" : ""}
+                <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                  <FlagBadge code={showCountryCode(show)} countryName={regionLabel(show.regionPillar)} size={12} />
+                  <Mic size={11} />
+                  <span>
+                    {show.language} • {show.category}
+                    {isFollowed ? " • ✓" : ""}
+                  </span>
                 </div>
               </div>
             </div>

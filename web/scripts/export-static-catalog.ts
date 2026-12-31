@@ -196,12 +196,76 @@ async function main() {
 
   const allItems = Array.from(mergedMap.values());
 
-  // 1. LIVE TV (strictly deduplicated + equal-quota blended + healthy ranked first)
+  // 0. LIVE HEALTH GATE: purge dead/no-CORS HLS streams and embed-blocked YouTube videos automatically
+  async function runPool<T, R>(list: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+    const out = new Array<R>(list.length);
+    let cursor = 0;
+    async function worker() {
+      while (cursor < list.length) {
+        const idx = cursor++;
+        out[idx] = await fn(list[idx]);
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(limit, list.length) }, worker));
+    return out;
+  }
+
+  const uniqueYtUrls = Array.from(
+    new Set(allItems.filter((i) => i.sourceType === "YOUTUBE").map((i) => i.streamUrl))
+  );
+  const ytBadUrls = new Set<string>();
+  await runPool(uniqueYtUrls, 20, async (url) => {
+    try {
+      const r = await fetch(
+        `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`,
+        { signal: AbortSignal.timeout(4000) }
+      );
+      if (!r.ok) ytBadUrls.add(url);
+    } catch {
+      // Transient timeout — keep item rather than false-dropping
+    }
+  });
+
+  // 1. LIVE TV (strictly deduplicated + live CORS health-gated + equal-quota blended)
   const rawLive = allItems.filter((i) => i.sourceType === "LIVE_TV");
-  const dedupedLive = dedupeLiveChannels(rawLive).map((c) => ({
-    ...c,
-    valueScore: computeValueScore(c),
-  }));
+  const dedupedLiveRaw = dedupeLiveChannels(rawLive);
+  const deadLiveIds = new Set<string>();
+  await runPool(
+    dedupedLiveRaw.filter((c) => c.streamUrl.includes(".m3u8")),
+    28,
+    async (ch) => {
+      try {
+        const r = await fetch(ch.streamUrl, {
+          headers: { "User-Agent": "Mozilla/5.0", Origin: "https://prakashsuvedi.github.io" },
+          signal: AbortSignal.timeout(4000),
+        });
+        const acao = r.headers.get("access-control-allow-origin") || "";
+        const body = r.ok ? await r.text() : "";
+        if (!r.ok || !acao || !body.includes("#EXTM3U")) {
+          deadLiveIds.add(ch.id);
+        }
+      } catch {
+        deadLiveIds.add(ch.id);
+      }
+    }
+  );
+  sourceHealth.push({
+    source: "HealthGate:HLS+YT",
+    ok: true,
+    count: dedupedLiveRaw.length - deadLiveIds.size + (uniqueYtUrls.length - ytBadUrls.size),
+    note: `Pruned ${deadLiveIds.size} dead/no-CORS HLS, ${ytBadUrls.size} dead/embed-blocked YT`,
+  });
+
+  const healthyItems = allItems.filter(
+    (i) => !deadLiveIds.has(i.id) && !(i.sourceType === "YOUTUBE" && ytBadUrls.has(i.streamUrl))
+  );
+
+  const dedupedLive = dedupedLiveRaw
+    .filter((c) => !deadLiveIds.has(c.id))
+    .map((c) => ({
+      ...c,
+      valueScore: computeValueScore(c),
+    }));
   const liveBlended = equalQuotaBlend(
     dedupedLive,
     (c) => c.regionPillar || "GLOBAL",
@@ -210,20 +274,20 @@ async function main() {
   );
 
   // 2. STUDY (strictly isolated)
-  const studyItems = allItems
+  const studyItems = healthyItems
     .filter((i) => isStudy(i))
     .sort((a, b) => (b.valueScore || 0) - (a.valueScore || 0));
 
   // 3. SHORTS (strictly isolated)
   const shortsItems = equalQuotaBlend(
-    allItems.filter((i) => isShorts(i)),
+    healthyItems.filter((i) => isShorts(i)),
     (c) => c.regionPillar || "GLOBAL",
     (c) => c.valueScore || 0,
     80
   );
 
   // 4. CINEMA & SERIES (zero teaching/shorts/live/audio leakage!)
-  const cinemaPool = allItems.filter(
+  const cinemaPool = healthyItems.filter(
     (i) =>
       (i.sourceType === "VOD" || i.sourceType === "YOUTUBE") &&
       !isStudy(i) &&

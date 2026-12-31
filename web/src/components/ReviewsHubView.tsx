@@ -9,8 +9,9 @@ import type {
   UserRating,
   VerdictTag,
 } from "../types";
-import { formatRelativeTime, regionLabel } from "../services/shardClient";
+import { formatRelativeTime, regionFlagCode, regionLabel } from "../services/shardClient";
 import { normalizeArtworkUrl } from "../services/streamUtils";
+import { FlagBadge } from "./FlagBadge";
 import { SmartMediaImage } from "./SmartMediaImage";
 
 interface ReviewsHubViewProps {
@@ -300,20 +301,21 @@ export function ReviewsHubView({
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {(
               [
-                ["ALL", "All"],
-                ["CRITIC", "Global Critics"],
-                ["REGIONAL_PRESS", "Regional Press"],
-                ["NEPAL", "Nepal"],
-                ["INDIA", "India"],
+                ["ALL", "All", ""],
+                ["CRITIC", "Global Critics", ""],
+                ["REGIONAL_PRESS", "Regional Press", ""],
+                ["NEPAL", "Nepal", "np"],
+                ["INDIA", "India", "in"],
               ] as const
-            ).map(([id, label]) => (
+            ).map(([id, label, flag]) => (
               <button
                 key={id}
                 type="button"
                 className={`pill-btn compact ${pressSourceFilter === id ? "primary" : ""}`}
                 onClick={() => setPressSourceFilter(id)}
               >
-                {label}
+                {flag && <FlagBadge code={flag} countryName={label} size={13} />}
+                <span>{label}</span>
               </button>
             ))}
           </div>
@@ -358,7 +360,8 @@ export function ReviewsHubView({
                     </p>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginTop: "auto", paddingTop: 6 }}>
                       <span className={`badge ${rev.sentiment === "POSITIVE" ? "verified" : "quality"}`} style={{ fontSize: 10 }}>
-                        {rev.starRating ? `★ ${rev.starRating}/5` : rev.sentiment} • {regionLabel(rev.regionPillar)}
+                        <FlagBadge code={regionFlagCode(rev.regionPillar)} countryName={regionLabel(rev.regionPillar)} size={12} />
+                        <span>{rev.starRating ? `★ ${rev.starRating}/5` : rev.sentiment} • {regionLabel(rev.regionPillar)}</span>
                       </span>
                       <div style={{ display: "flex", gap: 6 }}>
                         {matched && (

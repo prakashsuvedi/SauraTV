@@ -266,15 +266,28 @@ export function getDaypartGreeting(hour = new Date().getHours()): {
   };
 }
 
+export function regionFlagCode(pillar?: RegionPillar): string {
+  switch (pillar) {
+    case "NEPAL":
+      return "np";
+    case "INDIA":
+      return "in";
+    case "WEST":
+      return "us";
+    default:
+      return "";
+  }
+}
+
 export function regionLabel(pillar?: RegionPillar): string {
   switch (pillar) {
     case "NEPAL":
-      return "🇳🇵 Nepal";
+      return "Nepal";
     case "INDIA":
-      return "🇮🇳 India";
+      return "India";
     case "WEST":
-      return "🇺🇸🇬🇧 West";
+      return "West";
     default:
-      return "🌐 Global";
+      return "Global";
   }
 }

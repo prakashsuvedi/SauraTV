@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { Bell, CheckCircle2, Play, Share2, X } from "lucide-react";
-import { regionLabel } from "../services/shardClient";
+import { regionFlagCode, regionLabel } from "../services/shardClient";
 import type { CatalogItem, SeriesShowGroup, WatchHistoryEntry } from "../types";
+import { FlagBadge } from "./FlagBadge";
 import { SmartMediaImage } from "./SmartMediaImage";
 
 interface SeriesDrawerModalProps {
@@ -71,7 +72,9 @@ export function SeriesDrawerModal({
               <X size={16} />
             </button>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <span className="badge verified">{regionLabel(show.regionPillar)}</span>
+              <span className="badge verified">
+                <FlagBadge code={regionFlagCode(show.regionPillar)} countryName={regionLabel(show.regionPillar)} showLabel size={13} />
+              </span>
               <span className="badge quality">
                 {show.seasonCount}S • {show.episodeCount} Episodes
               </span>

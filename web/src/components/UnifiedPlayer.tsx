@@ -15,6 +15,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { FlagBadge } from "./FlagBadge";
 import { SmartMediaImage } from "./SmartMediaImage";
 import type { CatalogItem, UserRating } from "../types";
 import { isBackendProxyLikelyAvailable } from "../services/apiClient";
@@ -450,10 +451,57 @@ export function UnifiedPlayer({
                     <SkipForward size={14} /> Report Dead &amp; Next Working
                   </button>
                 )}
+                <a
+                  href={`https://www.youtube.com/results?search_query=${encodeURIComponent(`${item.name} live`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="pill-btn"
+                  style={{ textDecoration: "none" }}
+                >
+                  <ExternalLink size={14} /> Search Official Live
+                </a>
               </div>
             </div>
           )}
         </div>
+
+        {/* YouTube Region-Block / Embed-Restriction Escape Helper */}
+        {engine === "youtube" && ytId && (
+          <div className="yt-region-bar">
+            <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+              Video says unavailable or blocked in your region?
+            </span>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <a
+                href={`https://www.youtube.com/watch?v=${encodeURIComponent(ytId)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="pill-btn compact"
+                style={{ textDecoration: "none" }}
+              >
+                <ExternalLink size={12} /> Open on YouTube
+              </a>
+              {similarItems.length > 0 && (
+                <button
+                  type="button"
+                  className="pill-btn compact primary"
+                  onClick={() => onPlayItem(similarItems[0])}
+                >
+                  <SkipForward size={12} /> Play Similar
+                </button>
+              )}
+              {onReportDeadStream && (
+                <button
+                  type="button"
+                  className="pill-btn compact"
+                  onClick={() => onReportDeadStream(item)}
+                >
+                  Hide / Report Blocked
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Player Controls Bar */}
         <div
@@ -588,9 +636,11 @@ export function UnifiedPlayer({
         )}
 
         {/* Synopsis & Similar Picks */}
-        <p style={{ color: "var(--text-muted)", fontSize: 14, marginTop: 14, marginBottom: 8 }}>
-          {item.flagEmoji} {item.countryName} • {item.language} • {item.genresCsv} —{" "}
-          {item.description || item.probeSummary}
+        <p style={{ color: "var(--text-muted)", fontSize: 14, marginTop: 14, marginBottom: 8, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+          <FlagBadge code={item.countryCode} countryName={item.countryName} showLabel size={14} />
+          <span>
+            • {item.language} • {item.genresCsv} — {item.description || item.probeSummary}
+          </span>
         </p>
 
         {similarItems.length > 0 && (

@@ -23,6 +23,7 @@ import type {
   StoryEntry,
   StoryLanguage,
 } from "../types";
+import { FlagBadge } from "./FlagBadge";
 import { PodcastHubView } from "./PodcastHubView";
 import { SmartMediaImage } from "./SmartMediaImage";
 
@@ -496,8 +497,9 @@ export function AudioAndStoriesHub({
                   </div>
                   <div className="card-body">
                     <div className="card-title">{st.name}</div>
-                    <div className="card-meta">
-                      {st.flagEmoji} {st.countryName} • {st.language}
+                    <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                      <FlagBadge code={st.countryCode} countryName={st.countryName} size={12} />
+                      <span>{st.countryName} • {st.language}</span>
                     </div>
                   </div>
                 </div>

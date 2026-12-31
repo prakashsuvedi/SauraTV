@@ -33,15 +33,19 @@ import {
   Star,
   ThumbsUp,
   Tv,
+  User as UserIcon,
   Volume2,
   X,
   Zap,
 } from "lucide-react";
+import { FlagBadge } from "./components/FlagBadge";
 import { GlobalCommandModal } from "./components/GlobalCommandModal";
 import { SeriesDrawerModal } from "./components/SeriesDrawerModal";
 import { GridSkeleton, HeroSkeleton, PageSkeleton } from "./components/Skeletons";
 import { SmartMediaImage } from "./components/SmartMediaImage";
+import { ThemeStudioPanel } from "./components/ThemeStudioPanel";
 import { UnifiedPlayer } from "./components/UnifiedPlayer";
+import { applyThemeToDocument } from "./data/themePresets";
 import {
   buildCategoryLabel,
   isAudioContent,
@@ -93,6 +97,7 @@ import {
   getDaypartGreeting,
   loadBootShards,
   loadShard,
+  regionFlagCode,
   regionLabel,
   sortCatalogItems,
   type CinemaShard,
@@ -120,7 +125,6 @@ import type {
   RegionFilterMode,
   ReleaseRadarItem,
   ReminderItem,
-  SauraThemePalette,
   SeriesShowGroup,
   SortMode,
   StudyGroupMember,
@@ -128,6 +132,7 @@ import type {
   StudyGroupRoom,
   UserPreferences,
   UserRating,
+  ViewerProfile,
   WatchHistoryEntry,
   WatchlistCollection,
 } from "./types";
@@ -156,6 +161,9 @@ const ReviewsHubView = lazy(() =>
 const StudyGroupsView = lazy(() =>
   import("./components/StudyGroupsView").then((m) => ({ default: m.StudyGroupsView }))
 );
+const ProfileView = lazy(() =>
+  import("./components/ProfileView").then((m) => ({ default: m.ProfileView }))
+);
 
 const STORAGE_KEYS = {
   favorites: "sauratv_guest_favorites",
@@ -164,6 +172,8 @@ const STORAGE_KEYS = {
   ratings: "sauratv_guest_ratings",
   personal: "sauratv_guest_personal",
   prefs: "sauratv_user_prefs",
+  profiles: "sauratv_profiles",
+  activeProfileId: "sauratv_active_profile_id",
   reminders: "sauratv_reminders",
   habit: "sauratv_daily_habit",
   sidebarCollapsed: "sauratv_sidebar_collapsed",
@@ -171,6 +181,21 @@ const STORAGE_KEYS = {
   lastVisit: "sauratv_last_visit_ms",
   quickVotes: "sauratv_quick_votes",
   studyRooms: "sauratv_guest_study_rooms",
+};
+
+const DEFAULT_PROFILE: ViewerProfile = {
+  id: "prof_main",
+  displayName: "My Profile",
+  handle: "@viewer",
+  bio: "",
+  avatarEmoji: "🎬",
+  avatarColor: "#015ded",
+  homeCountryCode: "np",
+  homeCountryName: "Nepal",
+  preferredLanguage: "All",
+  favoriteGenres: ["Movies", "Live TV", "News"],
+  isKidsProfile: false,
+  createdAtMs: 0,
 };
 
 const DEFAULT_PREFS: UserPreferences = {
@@ -273,6 +298,13 @@ export function App() {
   const [prefs, setPrefs] = useState<UserPreferences>(() =>
     readStorage<UserPreferences>(STORAGE_KEYS.prefs, DEFAULT_PREFS)
   );
+  const [profiles, setProfiles] = useState<ViewerProfile[]>(() => {
+    const stored = readStorage<ViewerProfile[]>(STORAGE_KEYS.profiles, []);
+    return stored.length > 0 ? stored : [DEFAULT_PROFILE];
+  });
+  const [activeProfileId, setActiveProfileId] = useState<string>(() =>
+    readStorage<string>(STORAGE_KEYS.activeProfileId, DEFAULT_PROFILE.id)
+  );
   const [reminders, setReminders] = useState<ReminderItem[]>(() =>
     readStorage<ReminderItem[]>(STORAGE_KEYS.reminders, [])
   );
@@ -338,11 +370,41 @@ export function App() {
     window.setTimeout(() => setToastMsg((cur) => (cur === msg ? null : cur)), 3400);
   }, []);
 
-  // Apply theme CSS attribute
+  // Apply theme presets + live custom primary/accent colors
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", prefs.themePalette);
+    applyThemeToDocument(prefs);
     localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(prefs));
   }, [prefs]);
+
+  // Persist viewer profiles & active profile selection
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.profiles, JSON.stringify(profiles));
+  }, [profiles]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.activeProfileId, JSON.stringify(activeProfileId));
+  }, [activeProfileId]);
+
+  const activeProfile = useMemo(
+    () => profiles.find((p) => p.id === activeProfileId) || profiles[0] || DEFAULT_PROFILE,
+    [profiles, activeProfileId]
+  );
+
+  // Sync signed-in Google account display name into default profile once if still generic
+  useEffect(() => {
+    if (!currentUser?.displayName) return;
+    setProfiles((prev) =>
+      prev.map((p) =>
+        p.id === DEFAULT_PROFILE.id && p.displayName === "My Profile"
+          ? {
+              ...p,
+              displayName: currentUser.displayName || p.displayName,
+              handle: `@${(currentUser.email?.split("@")[0] || "viewer").slice(0, 20)}`,
+            }
+          : p
+      )
+    );
+  }, [currentUser]);
 
   // Persist daily habit streak
   useEffect(() => {
@@ -1307,9 +1369,11 @@ export function App() {
               {renderUniformThumb(item, undefined, cardAspect)}
               <div className="card-body">
                 <div className="card-title">{item.name}</div>
-                <div className="card-meta">
-                  {item.flagEmoji} {item.language} • {buildCategoryLabel(item)} • ★{" "}
-                  {item.ratingScore.toFixed(1)}
+                <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                  <FlagBadge code={item.countryCode} countryName={item.countryName} size={12} />
+                  <span>
+                    {item.language} • {buildCategoryLabel(item)} • ★ {item.ratingScore.toFixed(1)}
+                  </span>
                 </div>
               </div>
             </div>
@@ -1362,6 +1426,7 @@ export function App() {
         {
           label: "MANAGE",
           items: [
+            { id: "PROFILE", label: "My Profile", icon: UserIcon },
             { id: "STUDIO", label: "Studio", icon: Sliders },
             { id: "SETTINGS", label: "Settings", icon: SettingsIcon },
           ],
@@ -1492,6 +1557,20 @@ export function App() {
               <Zap size={14} /> {continueWatchingItems[0] ? "Resume" : "Instant Play"}
             </button>
 
+            <button
+              type="button"
+              className="profile-avatar-btn"
+              onClick={() => setActiveTab("PROFILE")}
+              title={`Active profile: ${activeProfile.displayName} — click to customize profile & theme`}
+              aria-label={`Open profile ${activeProfile.displayName}`}
+            >
+              <span className="profile-avatar-dot" style={{ background: activeProfile.avatarColor }}>
+                {activeProfile.avatarEmoji}
+              </span>
+              <FlagBadge code={activeProfile.homeCountryCode} countryName={activeProfile.homeCountryName} size={12} />
+              <span>{activeProfile.displayName.split(" ")[0]}</span>
+            </button>
+
             {currentUser ? (
               <button
                 type="button"
@@ -1556,15 +1635,20 @@ export function App() {
                     <span className="badge live">
                       {activeHero.sourceType === "LIVE_TV" ? "LIVE NOW" : "TOP VALUE"}
                     </span>
-                    <span className="badge quality">{regionLabel(activeHero.regionPillar)}</span>
+                    <span className="badge quality">
+                      <FlagBadge code={regionFlagCode(activeHero.regionPillar)} countryName={regionLabel(activeHero.regionPillar)} showLabel size={12} />
+                    </span>
                     <span className="badge verified">
                       Val {Math.round(activeHero.valueScore || activeHero.ratingScore * 18)}
                     </span>
                   </div>
                   <h2 style={{ margin: 0, fontSize: 32 }}>{activeHero.name}</h2>
-                  <p style={{ margin: 0, color: "var(--text-muted)", maxWidth: 520, fontSize: 14 }}>
-                    {activeHero.flagEmoji} {activeHero.language} • {activeHero.category} —{" "}
-                    {activeHero.description || activeHero.probeSummary}
+                  <p style={{ margin: 0, color: "var(--text-muted)", maxWidth: 520, fontSize: 14, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                    <FlagBadge code={activeHero.countryCode} countryName={activeHero.countryName} size={13} />
+                    <span>
+                      {activeHero.language} • {activeHero.category} —{" "}
+                      {activeHero.description || activeHero.probeSummary}
+                    </span>
                   </p>
                   <div style={{ display: "flex", gap: 10, marginTop: 6, flexWrap: "wrap" }}>
                     <button
@@ -1712,8 +1796,9 @@ export function App() {
                       </div>
                       <div className="card-body">
                         <div className="card-title">{show.title}</div>
-                        <div className="card-meta">
-                          {regionLabel(show.regionPillar)} • {show.language} • Val {Math.round(show.valueScore)}
+                        <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                          <FlagBadge code={regionFlagCode(show.regionPillar)} countryName={regionLabel(show.regionPillar)} size={12} />
+                          <span>{regionLabel(show.regionPillar)} • {show.language} • Val {Math.round(show.valueScore)}</span>
                         </div>
                       </div>
                     </div>
@@ -1798,8 +1883,9 @@ export function App() {
                       <div style={{ fontSize: 12, color: "var(--text-muted)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
                         {item.summary}
                       </div>
-                      <div style={{ marginTop: "auto", fontSize: 11, color: "var(--accent-soft)", fontWeight: 700 }}>
-                        {regionLabel(item.regionPillar)} • Read Source →
+                      <div style={{ marginTop: "auto", fontSize: 11, color: "var(--accent-soft)", fontWeight: 700, display: "flex", alignItems: "center", gap: 5 }}>
+                        <FlagBadge code={regionFlagCode(item.regionPillar)} countryName={regionLabel(item.regionPillar)} showLabel size={12} />
+                        <span>• Read Source →</span>
                       </div>
                     </a>
                   ))}
@@ -2112,20 +2198,22 @@ export function App() {
                 <div className="segmented-control" role="group" aria-label="Region quota filter">
                   {(
                     [
-                      ["BALANCED_QUOTA", "Balanced"],
-                      ["NEPAL", "Nepal"],
-                      ["INDIA", "India"],
-                      ["WEST", "West"],
-                      ["GLOBAL", "Global"],
-                    ] as Array<[RegionFilterMode, string]>
-                  ).map(([code, label]) => (
+                      ["BALANCED_QUOTA", "Balanced", ""],
+                      ["NEPAL", "Nepal", "np"],
+                      ["INDIA", "India", "in"],
+                      ["WEST", "West", "us"],
+                      ["GLOBAL", "Global", ""],
+                    ] as Array<[RegionFilterMode, string, string]>
+                  ).map(([code, label, flagCode]) => (
                     <button
                       key={code}
                       type="button"
                       className={`seg-btn ${regionMode === code ? "active" : ""}`}
                       onClick={() => setRegionMode(code)}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
                     >
-                      {label}
+                      {code !== "BALANCED_QUOTA" && <FlagBadge code={flagCode} countryName={label} size={13} />}
+                      <span>{label}</span>
                     </button>
                   ))}
                 </div>
@@ -2188,8 +2276,9 @@ export function App() {
                       {renderUniformThumb(ch, "LIVE", "WIDESCREEN_16_9")}
                       <div className="card-body">
                         <div className="card-title">{ch.name}</div>
-                        <div className="card-meta">
-                          {ch.flagEmoji} {ch.countryName} • {ch.category}
+                        <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                          <FlagBadge code={ch.countryCode} countryName={ch.countryName} size={12} />
+                          <span>{ch.countryName} • {ch.category}</span>
                         </div>
                       </div>
                     </div>
@@ -2236,20 +2325,22 @@ export function App() {
                 <div className="segmented-control" role="group" aria-label="Cinema region quota filter">
                   {(
                     [
-                      ["BALANCED_QUOTA", "Balanced"],
-                      ["NEPAL", "Nepal"],
-                      ["INDIA", "India"],
-                      ["WEST", "West"],
-                      ["GLOBAL", "Global"],
-                    ] as Array<[RegionFilterMode, string]>
-                  ).map(([code, label]) => (
+                      ["BALANCED_QUOTA", "Balanced", ""],
+                      ["NEPAL", "Nepal", "np"],
+                      ["INDIA", "India", "in"],
+                      ["WEST", "West", "us"],
+                      ["GLOBAL", "Global", ""],
+                    ] as Array<[RegionFilterMode, string, string]>
+                  ).map(([code, label, flagCode]) => (
                     <button
                       key={code}
                       type="button"
                       className={`seg-btn ${regionMode === code ? "active" : ""}`}
                       onClick={() => setRegionMode(code)}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
                     >
-                      {label}
+                      {code !== "BALANCED_QUOTA" && <FlagBadge code={flagCode} countryName={label} size={13} />}
+                      <span>{label}</span>
                     </button>
                   ))}
                 </div>
@@ -2334,8 +2425,9 @@ export function App() {
                       </div>
                       <div className="card-body">
                         <div className="card-title">{show.title}</div>
-                        <div className="card-meta">
-                          {regionLabel(show.regionPillar)} • {show.language} • Val {Math.round(show.valueScore)}
+                        <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                          <FlagBadge code={regionFlagCode(show.regionPillar)} countryName={regionLabel(show.regionPillar)} size={12} />
+                          <span>{regionLabel(show.regionPillar)} • {show.language} • Val {Math.round(show.valueScore)}</span>
                         </div>
                       </div>
                     </div>
@@ -2716,9 +2808,58 @@ export function App() {
           </Suspense>
         )}
 
+        {activeTab === "PROFILE" && (
+          <Suspense fallback={<PageSkeleton />}>
+            <ProfileView
+              profiles={profiles}
+              activeProfileId={activeProfile.id}
+              prefs={prefs}
+              signedInEmail={currentUser?.email}
+              stats={{
+                streakDays: habitStats.currentStreakDays,
+                favoritesCount: favoriteIds.size,
+                ratedCount: Object.keys(userRatings).length,
+                watchedCount: Object.keys(watchHistory).length,
+              }}
+              onSwitchProfile={(id) => {
+                const target = profiles.find((p) => p.id === id);
+                if (!target) return;
+                setActiveProfileId(id);
+                setKidsModeLocked(target.isKidsProfile);
+                if (target.preferredLanguage && target.preferredLanguage !== "All") {
+                  setSelectedLangFilter(target.preferredLanguage);
+                } else {
+                  setSelectedLangFilter("ALL");
+                }
+                showToast(`Switched to ${target.displayName}`);
+              }}
+              onSaveProfile={(saved) => {
+                setProfiles((prev) => {
+                  const exists = prev.some((p) => p.id === saved.id);
+                  return exists ? prev.map((p) => (p.id === saved.id ? saved : p)) : [...prev, saved];
+                });
+                setActiveProfileId(saved.id);
+                setKidsModeLocked(saved.isKidsProfile);
+                showToast(`Saved profile ${saved.displayName}`);
+              }}
+              onDeleteProfile={(id) => {
+                if (profiles.length <= 1) return;
+                const remaining = profiles.filter((p) => p.id !== id);
+                setProfiles(remaining);
+                if (activeProfileId === id) {
+                  setActiveProfileId(remaining[0].id);
+                  setKidsModeLocked(remaining[0].isKidsProfile);
+                }
+                showToast("Profile removed");
+              }}
+              onUpdatePrefs={(patch) => void handleSavePrefs(patch)}
+            />
+          </Suspense>
+        )}
+
         {activeTab === "SETTINGS" && (
-          <div className="page-container" style={{ maxWidth: 740 }}>
-            <h1 style={{ margin: "0 0 18px", fontSize: 26 }}>SauraTV Settings & Sync</h1>
+          <div className="page-container" style={{ maxWidth: 940 }}>
+            <h1 style={{ margin: "0 0 18px", fontSize: 26 }}>SauraTV Settings, Themes &amp; Sync</h1>
 
             <div
               style={{
@@ -2727,30 +2868,16 @@ export function App() {
                 borderRadius: 16,
                 padding: 20,
                 display: "grid",
-                gap: 18,
+                gap: 20,
               }}
             >
-              <div>
-                <div style={{ fontWeight: 700, marginBottom: 8 }}>Theme Palette</div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {(
-                    [
-                      ["BROADCAST_DARK", "Broadcast Dark"],
-                      ["VIBRANT_NEON", "Vibrant Neon"],
-                      ["CLEAN_MINIMALIST", "Clean Minimalist"],
-                    ] as Array<[SauraThemePalette, string]>
-                  ).map(([code, label]) => (
-                    <button
-                      key={code}
-                      type="button"
-                      className={`pill-btn ${prefs.themePalette === code ? "primary" : ""}`}
-                      onClick={() => void handleSavePrefs({ themePalette: code })}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <ThemeStudioPanel
+                prefs={prefs}
+                onUpdatePrefs={(patch) => void handleSavePrefs(patch)}
+                compact
+              />
+
+              <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14, display: "grid", gap: 14 }}>
 
               <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span>Low-Latency Live TV Mode</span>
@@ -2786,6 +2913,7 @@ export function App() {
                     ? `Signed in as ${currentUser.email} — syncing in real time with SauraTV Android.`
                     : "Configured — click Sign in at top-right to sync with your Android device."
                   : "Running in Guest Mode. Populate VITE_FIREBASE_API_KEY and VITE_FIREBASE_APP_ID in .env to enable Google Sign-In cloud sync."}
+              </div>
               </div>
             </div>
           </div>

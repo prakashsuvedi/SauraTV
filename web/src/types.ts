@@ -8,7 +8,14 @@ export type ContentSourceType =
 
 export type MaturityRating = "G" | "PG" | "PG-13" | "TV-14";
 
-export type SauraThemePalette = "BROADCAST_DARK" | "VIBRANT_NEON" | "CLEAN_MINIMALIST";
+export type SauraThemePalette =
+  | "BROADCAST_DARK"
+  | "VIBRANT_NEON"
+  | "CLEAN_MINIMALIST"
+  | "EMERALD_CINEMA"
+  | "ROYAL_AMETHYST"
+  | "SUNSET_AMBER"
+  | "SOLARIZED_PAPER";
 
 export type NavTab =
   | "HOME"
@@ -22,6 +29,7 @@ export type NavTab =
   | "KIDS"
   | "EXPLORE"
   | "WATCHLIST"
+  | "PROFILE"
   | "STUDIO"
   | "SETTINGS";
 
@@ -362,6 +370,8 @@ export interface UserRating {
 
 export interface UserPreferences {
   themePalette: SauraThemePalette;
+  customPrimaryHex?: string;
+  customAccentHex?: string;
   preferredAudioLanguage: string;
   maxAllowedRating: MaturityRating;
   parentalLockEnabled: boolean;
@@ -371,6 +381,21 @@ export interface UserPreferences {
   dataSaverEnabled: boolean;
   hdOnlyVodFilter: boolean;
   preferredGenres: string[];
+}
+
+export interface ViewerProfile {
+  id: string;
+  displayName: string;
+  handle: string;
+  bio: string;
+  avatarEmoji: string;
+  avatarColor: string;
+  homeCountryCode: string;
+  homeCountryName: string;
+  preferredLanguage: string;
+  favoriteGenres: string[];
+  isKidsProfile: boolean;
+  createdAtMs: number;
 }
 
 export type StoryLanguage = "HINDI" | "ENGLISH" | "NEPALI";

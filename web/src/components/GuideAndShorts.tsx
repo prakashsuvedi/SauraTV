@@ -3,6 +3,7 @@ import { Bell, ChevronDown, ChevronUp, Clock, Play, Search, Tv } from "lucide-re
 import type { CatalogItem, EpgProgram, ReminderItem } from "../types";
 import { apiUrl, isBackendProxyLikelyAvailable } from "../services/apiClient";
 import { buildYouTubeEmbedUrl, extractYouTubeVideoId } from "../services/streamUtils";
+import { FlagBadge } from "./FlagBadge";
 import { SmartMediaImage } from "./SmartMediaImage";
 
 interface GuideViewProps {
@@ -69,12 +70,12 @@ export function LiveGuideView({
   const displayedLive = filteredLive.slice(0, visibleLimit);
   const categories = ["ALL", "News", "Entertainment", "Sports", "Movies", "Music", "Devotional", "Kids"];
   const countries = [
-    { code: "ALL", label: "All Regions" },
-    { code: "NP", label: "🇳🇵 Nepal" },
-    { code: "IN", label: "🇮🇳 India" },
-    { code: "US", label: "🇺🇸 USA" },
-    { code: "GB", label: "🇬🇧 UK" },
-    { code: "GL", label: "🌐 Global" },
+    { code: "ALL", label: "All Regions", flag: "" },
+    { code: "NP", label: "Nepal", flag: "np" },
+    { code: "IN", label: "India", flag: "in" },
+    { code: "US", label: "USA", flag: "us" },
+    { code: "GB", label: "UK", flag: "gb" },
+    { code: "GL", label: "Global", flag: "" },
   ];
   const reminderIds = useMemo(() => new Set(reminders.map((r) => r.programId)), [reminders]);
 
@@ -112,7 +113,8 @@ export function LiveGuideView({
               setVisibleLimit(50);
             }}
           >
-            {c.label}
+            {c.code !== "ALL" && <FlagBadge code={c.flag} countryName={c.label} size={13} />}
+            <span>{c.label}</span>
           </button>
         ))}
       </div>
@@ -150,8 +152,9 @@ export function LiveGuideView({
                   <div className="card-title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {ch.name}
                   </div>
-                  <div className="card-meta" style={{ marginTop: 2 }}>
-                    {ch.flagEmoji} {ch.language} • {ch.category}
+                  <div className="card-meta" style={{ marginTop: 2, display: "flex", alignItems: "center", gap: 5 }}>
+                    <FlagBadge code={ch.countryCode} countryName={ch.countryName} size={12} />
+                    <span>{ch.language} • {ch.category}</span>
                   </div>
                   <button
                     type="button"
