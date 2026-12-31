@@ -36,6 +36,60 @@
   --warning: #f5b731;
 }
 
+[data-theme="EMERALD_CINEMA"] {
+  --bg: #030c0a;
+  --stage: #071512;
+  --surface: #0b1f1b;
+  --surface-elevated: #112f28;
+  --surface-hover: #173c34;
+  --border: rgba(52, 211, 153, 0.18);
+  --border-strong: rgba(52, 211, 153, 0.42);
+  --primary: #059669;
+  --accent: #34d399;
+  --accent-soft: #6ee7b7;
+  --text: #f0fdf9;
+  --text-muted: #8fbdb1;
+  --live: #ff3355;
+  --verified: #22c58b;
+  --warning: #f5b731;
+}
+
+[data-theme="ROYAL_AMETHYST"] {
+  --bg: #090514;
+  --stage: #0f0921;
+  --surface: #150e2b;
+  --surface-elevated: #211642;
+  --surface-hover: #2b1d54;
+  --border: rgba(192, 132, 252, 0.2);
+  --border-strong: rgba(192, 132, 252, 0.44);
+  --primary: #7c3aed;
+  --accent: #c084fc;
+  --accent-soft: #d8b4fe;
+  --text: #faf5ff;
+  --text-muted: #b2a0cf;
+  --live: #ff3355;
+  --verified: #22c58b;
+  --warning: #f5b731;
+}
+
+[data-theme="SUNSET_AMBER"] {
+  --bg: #100907;
+  --stage: #170d09;
+  --surface: #1e120d;
+  --surface-elevated: #2e1c14;
+  --surface-hover: #3c2419;
+  --border: rgba(251, 191, 36, 0.18);
+  --border-strong: rgba(251, 191, 36, 0.42);
+  --primary: #ea580c;
+  --accent: #fbbf24;
+  --accent-soft: #fde68a;
+  --text: #fffaf0;
+  --text-muted: #d0b29e;
+  --live: #ff3355;
+  --verified: #22c58b;
+  --warning: #f5b731;
+}
+
 [data-theme="CLEAN_MINIMALIST"] {
   --bg: #f3f6fb;
   --stage: #ffffff;
@@ -54,6 +108,24 @@
   --warning: #d97706;
 }
 
+[data-theme="SOLARIZED_PAPER"] {
+  --bg: #f8f3e8;
+  --stage: #fffdf7;
+  --surface: #fffdf7;
+  --surface-elevated: #efe7d6;
+  --surface-hover: #e5dac3;
+  --border: rgba(120, 86, 40, 0.15);
+  --border-strong: rgba(15, 118, 110, 0.4);
+  --primary: #0f766e;
+  --accent: #d97706;
+  --accent-soft: #0f766e;
+  --text: #2c2217;
+  --text-muted: #6e5d4a;
+  --live: #dc2626;
+  --verified: #0f766e;
+  --warning: #b45309;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -66,6 +138,7 @@ body {
   color: var(--text);
   font-family: "Inter", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 0.25s ease, color 0.2s ease;
 }
 
 h1,
@@ -84,9 +157,10 @@ h3,
   display: flex;
   min-height: 100vh;
   background:
-    radial-gradient(ellipse 65% 45% at 80% -10%, rgba(1, 93, 237, 0.2), transparent 65%),
-    radial-gradient(ellipse 50% 40% at 10% 100%, rgba(5, 203, 253, 0.08), transparent 60%),
+    radial-gradient(ellipse 68% 48% at 80% -10%, var(--hero-glow-a, color-mix(in srgb, var(--primary) 26%, transparent)), transparent 65%),
+    radial-gradient(ellipse 52% 42% at 10% 100%, var(--hero-glow-b, color-mix(in srgb, var(--accent) 14%, transparent)), transparent 60%),
     var(--bg);
+  transition: background-color 0.25s ease;
 }
 
 .app-shell.sidebar-collapsed {
@@ -217,7 +291,7 @@ h3,
 }
 
 .nav-btn.active {
-  background: linear-gradient(90deg, rgba(1, 93, 237, 0.24), rgba(5, 203, 253, 0.08));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--primary) 24%, transparent), color-mix(in srgb, var(--accent) 9%, transparent));
   border-color: var(--border-strong);
   color: var(--text);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -277,7 +351,7 @@ h3,
 
 .search-box:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(5, 203, 253, 0.14);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .search-box input {
@@ -351,7 +425,7 @@ h3,
   background: linear-gradient(135deg, var(--primary), var(--accent));
   color: #ffffff;
   border-color: transparent;
-  box-shadow: 0 6px 18px rgba(1, 93, 237, 0.28);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 30%, transparent);
 }
 
 .pill-btn.primary:hover {
@@ -467,7 +541,7 @@ h3,
 .media-card:hover {
   transform: translateY(-4px);
   border-color: var(--accent);
-  box-shadow: 0 14px 30px rgba(1, 93, 237, 0.22);
+  box-shadow: 0 14px 30px color-mix(in srgb, var(--primary) 26%, transparent);
 }
 
 /* Locked aspect ratio prevents stretched empty voids across mixed grids */
@@ -476,7 +550,7 @@ h3,
   width: 100%;
   flex: 0 0 auto;
   aspect-ratio: 16 / 9;
-  background: radial-gradient(circle at 30% 25%, rgba(1, 93, 237, 0.25), var(--surface-elevated) 75%);
+  background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--primary) 25%, transparent), var(--surface-elevated) 75%);
   overflow: hidden;
 }
 
@@ -529,7 +603,7 @@ h3,
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: rgba(1, 93, 237, 0.92);
+  background: color-mix(in srgb, var(--primary) 92%, transparent);
   border: 1px solid rgba(255, 255, 255, 0.35);
   display: flex;
   align-items: center;
@@ -572,7 +646,7 @@ h3,
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 50% 42%, rgba(5, 203, 253, 0.22), #050a18 72%, #02050c 100%);
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--accent) 24%, transparent), var(--stage) 72%, var(--bg) 100%);
   padding: 16px;
 }
 
@@ -580,7 +654,7 @@ h3,
   width: 68%;
   height: 64%;
   background: rgba(244, 248, 255, 0.96);
-  border: 1px solid rgba(5, 203, 253, 0.45);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   border-radius: 13px;
   padding: 7px 10px;
   display: flex;
@@ -621,7 +695,7 @@ h3,
   flex-shrink: 0;
   border-radius: 10px;
   background: rgba(244, 248, 255, 0.95);
-  border: 1px solid rgba(5, 203, 253, 0.35);
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, transparent);
   padding: 4px;
   overflow: hidden;
   display: flex;
@@ -651,7 +725,7 @@ h3,
 
 .guide-slot-card.now {
   border-color: var(--border-strong);
-  background: linear-gradient(135deg, rgba(1, 93, 237, 0.16), rgba(5, 203, 253, 0.08));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 18%, transparent), color-mix(in srgb, var(--accent) 9%, transparent));
 }
 
 .guide-slot-head {
@@ -716,26 +790,26 @@ h3,
 }
 
 .story-list-item.selected {
-  background: linear-gradient(135deg, rgba(1, 93, 237, 0.22), rgba(5, 203, 253, 0.08));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 22%, transparent), color-mix(in srgb, var(--accent) 9%, transparent));
   border-color: var(--accent);
 }
 
 .sleep-reader-card {
   border-radius: 22px;
   padding: 28px;
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.25);
 }
 
 .sleep-reader-card.breathing {
-  box-shadow: 0 0 0 1px rgba(5, 203, 253, 0.45), 0 0 42px rgba(1, 93, 237, 0.22);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 46%, transparent), 0 0 42px color-mix(in srgb, var(--primary) 24%, transparent);
 }
 
 .sleep-controls-panel {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
   gap: 12px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--surface-elevated) 72%, transparent);
+  border: 1px solid var(--border);
   border-radius: 14px;
   padding: 14px;
   margin-bottom: 18px;
@@ -763,8 +837,8 @@ h3,
 }
 
 .sleep-select {
-  background: rgba(12, 23, 48, 0.9);
-  color: #f8fbff;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--text);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 7px 10px;
@@ -776,14 +850,14 @@ h3,
   height: 6px;
   width: 100%;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
   overflow: hidden;
 }
 
 .consensus-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #22c58b, #05cbfd);
+  background: linear-gradient(90deg, var(--verified), var(--accent));
 }
 
 .glass-panel {
@@ -816,9 +890,9 @@ h3,
 }
 
 .badge.quality {
-  background: rgba(5, 203, 253, 0.16);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent-soft);
-  border: 1px solid rgba(5, 203, 253, 0.35);
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, transparent);
 }
 
 .progress-bar-track {
@@ -1124,7 +1198,7 @@ h3,
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  background: linear-gradient(180deg, rgba(6, 13, 31, 0.25) 0%, rgba(6, 13, 31, 0.88) 78%, var(--stage) 100%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--stage) 22%, transparent) 0%, color-mix(in srgb, var(--stage) 88%, transparent) 78%, var(--stage) 100%);
 }
 
 .audio-speed-btn {

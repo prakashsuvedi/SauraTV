@@ -469,9 +469,22 @@ export function UnifiedPlayer({
         {engine === "youtube" && ytId && (
           <div className="yt-region-bar">
             <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-              Video says unavailable or blocked in your region?
+              {item.sourceType === "LIVE_TV"
+                ? "Official YouTube Live broadcast — direct HLS is geo-blocked/403."
+                : "Video says unavailable or blocked in your region?"}
             </span>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {item.lyngsatPageUrl && item.lyngsatPageUrl.startsWith("https://") && (
+                <a
+                  href={item.lyngsatPageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="pill-btn compact primary"
+                  style={{ textDecoration: "none" }}
+                >
+                  <ExternalLink size={12} /> Official Portal
+                </a>
+              )}
               <a
                 href={`https://www.youtube.com/watch?v=${encodeURIComponent(ytId)}`}
                 target="_blank"

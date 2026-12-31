@@ -178,17 +178,39 @@ export function applyThemeToDocument(prefs: Pick<UserPreferences, "themePalette"
   const root = document.documentElement;
   const preset = THEME_PRESETS.find((p) => p.id === prefs.themePalette) || THEME_PRESETS[0];
   root.setAttribute("data-theme", preset.id);
+  root.style.colorScheme = preset.isDark ? "dark" : "light";
 
   for (const [k, v] of Object.entries(preset.vars)) {
     root.style.setProperty(k, v);
   }
-  if (isValidHex(prefs.customPrimaryHex)) {
-    root.style.setProperty("--primary", prefs.customPrimaryHex.trim());
-  }
-  if (isValidHex(prefs.customAccentHex)) {
-    const accent = prefs.customAccentHex.trim();
-    root.style.setProperty("--accent", accent);
-    root.style.setProperty("--accent-soft", preset.isDark ? accent : preset.vars["--accent-soft"]);
-    root.style.setProperty("--border-strong", `color-mix(in srgb, ${accent} 44%, transparent)`);
-  }
+  const activePrimary = isValidHex(prefs.customPrimaryHex)
+    ? prefs.customPrimaryHex.trim()
+    : preset.vars["--primary"];
+  const activeAccent = isValidHex(prefs.customAccentHex)
+    ? prefs.customAccentHex.trim()
+    : preset.vars["--accent"];
+
+  root.style.setProperty("--primary", activePrimary);
+  root.style.setProperty("--accent", activeAccent);
+  root.style.setProperty(
+    "--accent-soft",
+    isValidHex(prefs.customAccentHex)
+      ? preset.isDark
+        ? activeAccent
+        : activePrimary
+      : preset.vars["--accent-soft"]
+  );
+  root.style.setProperty(
+    "--border-strong",
+    `color-mix(in srgb, ${activeAccent} ${preset.isDark ? 46 : 38}%, transparent)`
+  );
+  root.style.setProperty(
+    "--hero-glow-a",
+    `color-mix(in srgb, ${activePrimary} ${preset.isDark ? 28 : 12}%, transparent)`
+  );
+  root.style.setProperty(
+    "--hero-glow-b",
+    `color-mix(in srgb, ${activeAccent} ${preset.isDark ? 16 : 9}%, transparent)`
+  );
 }
+

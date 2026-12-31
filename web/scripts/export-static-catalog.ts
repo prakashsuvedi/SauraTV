@@ -12,6 +12,11 @@ import {
   curatedRecentAcclaimedMoviesAndSeries,
   starterOpenEducationAndVaults,
 } from "../server/globalRadarAndVaults.js";
+import {
+  getNepalOfficialFallbackLiveChannels,
+  getPakistaniAndKDramaSeriesGroups,
+  getSouthIndianHindiDubMovies,
+} from "../server/regionalCuratedCatalog.js";
 import type {
   CatalogItem,
   CatalogMeta,
@@ -53,20 +58,52 @@ const STUDY_RE =
   /\b(mit\s+\d|mit\s+ocw|opencourseware|nptel|iit\b|stanford|harvard|coursera|khan\s+academy|ted-ed|lecture|course|tutorial|syllabus|linear\s+algebra|algorithms?|machine\s+learning|calculus|physics\s+lecture|exam\s+prep|study\s*&\s*open\s*courses|study\s+group|classroom|university\s+lecture|professor)\b/i;
 
 const KIDS_RE =
-  /\b(kids?|cartoon|animation|animated|nursery|rhymes?|motu|patlu|mr\s*bean|peppa|chhota\s*bheem|doraemon|tom\s*(?:&|and)\s*jerry|disney\s*junior|nick\s*jr|pogo|cartoon\s*network|disney\s*channel|family\s*animation|bedtime|bal\s*katha|panchatantra|fairy\s*tale)\b/i;
+  /\b(kids?|cartoon|cartoons|toon|animation|animated|nursery|rhymes?|motu|patlu|titoo|lullu|boboiboy|wowkidz|wow\s*kidz|shemarookids|shemaroo\s*kids|dadimaa\s*ki\s*kahaniya|anokhi\s*kahaniyan|akbar\s*birbal|mr\.?\s*bean|peppa|chhota\s*bheem|doraemon|shin\s*chan|shinchan|oggy|ninja\s*hattori|ben\s*10|popeye|betty\s*boop|woody\s*woodpecker|walter\s*lantz|fleischer|golden-age\s*cartoons|tom\s*(?:&|and)\s*jerry|disney\s*junior|nick\s*jr|pogo|cartoon\s*network|cartoonito|disney\s*channel|family\s*animation|bal\s*katha|panchatantra|fairy\s*tale|mighty\s*raju|little\s*krishna|cocomelon)\b/i;
+
+const NIGHT_STORY_RE =
+  /\b(night\s*story|bedtime\s*story|sleep\s*story|saigrace|nepali\s*story|audiobook|audio\s*story)\b/i;
+
+const PROMO_OR_SCENE_RE =
+  /\b(official\s+trailer|teaser\s+trailer|available\s+on\s+dgo|paid\s+content|dd\s+morning\s+show|kashi\s+tamil\s+sangamam|sidbi\s+msme|sahakarita\s+anthem|atal\s+sankalp|fan\s+meet|comedy\s+scene|best\s+scene|jabardast\s+सीन|कॉमेडी\s+सीन|मजेदार\s+कॉमेडी|सीन\s*\||ares\s+quarterly\s+progress\s+report|\.mxf)\b/i;
 
 const SHORTS_RE = /\b(shorts?|reels?|tiktok|clip|teaser|promo|highlights?)\b/i;
 
 function isStudy(item: CatalogItem): boolean {
   if (item.editorialSlot === "STUDY_FEATURED") return true;
   if (/study|education/i.test(item.category)) return true;
+  if (
+    /\b(nasa\s+sci\s*files|nasa\s+why\?\s*files|nasa\s+ksnn|nasa\s+eclips|computer\s+chronicles|visual\s+programming\s+languages|desktop\s+video\s+1990|home\s+pcs\s+1990|mac\s+clones|windows\s+95|windows\s+enhancements|easy\s+web\s+cams|midi\s+music|os\s*&\s*browser\s+updates|cd-rom|y2k\s*-\s*year\s+2000)\b/i.test(
+      `${item.id} ${item.name} ${item.category} ${item.genresCsv} ${item.sourceOrigin}`
+    )
+  ) {
+    return true;
+  }
   return STUDY_RE.test(`${item.name} ${item.category} ${item.genresCsv} ${item.sourceOrigin}`);
 }
 
+function isNightStory(item: CatalogItem): boolean {
+  if (item.id.startsWith("yt_story_")) return true;
+  return NIGHT_STORY_RE.test(`${item.id} ${item.name} ${item.category} ${item.sourceOrigin}`);
+}
+
+function isPromoOrScene(item: CatalogItem): boolean {
+  if (item.id.startsWith("yt_dd_")) return true;
+  return PROMO_OR_SCENE_RE.test(`${item.name} ${item.sourceOrigin}`);
+}
+
 function isKids(item: CatalogItem): boolean {
-  if (isStudy(item) || item.sourceType === "RADIO_FM" || item.sourceType === "PODCAST") return false;
+  if (isStudy(item) || isNightStory(item) || item.sourceType === "RADIO_FM" || item.sourceType === "PODCAST") return false;
+  if (
+    item.id.startsWith("yt_wowkidz_") ||
+    item.id.startsWith("yt_shemaroo_kids_") ||
+    item.id.startsWith("yt_mrbean_") ||
+    item.id.startsWith("arc_walter-lantz") ||
+    item.id.startsWith("arc_popeye")
+  ) {
+    return true;
+  }
   if (item.maturityRating === "PG-13" || item.maturityRating === "TV-14") return false;
-  return KIDS_RE.test(`${item.name} ${item.category} ${item.genresCsv}`);
+  return KIDS_RE.test(`${item.id} ${item.name} ${item.category} ${item.genresCsv} ${item.sourceOrigin}`);
 }
 
 function isShorts(item: CatalogItem): boolean {
@@ -189,6 +226,13 @@ async function main() {
     const e = enrichItem(v);
     mergedMap.set(e.id, e);
   }
+  const nepalOfficialLive = getNepalOfficialFallbackLiveChannels();
+  const southHindiDubs = getSouthIndianHindiDubMovies();
+  const dramaSeriesBundle = getPakistaniAndKDramaSeriesGroups();
+  for (const item of [...nepalOfficialLive, ...southHindiDubs, ...dramaSeriesBundle.episodes]) {
+    const e = enrichItem(item);
+    mergedMap.set(e.id, e);
+  }
   for (const item of [...ytStudioCrawl.items, ...archiveCrawl.items, ...iptvCrawl.items, ...radioCrawl.items]) {
     const e = enrichItem(item);
     if (!mergedMap.has(e.id)) mergedMap.set(e.id, e);
@@ -286,13 +330,15 @@ async function main() {
     80
   );
 
-  // 4. CINEMA & SERIES (zero teaching/shorts/live/audio leakage!)
+  // 4. CINEMA & SERIES (zero teaching/kids/stories/promos/shorts/live/audio leakage!)
   const cinemaPool = healthyItems.filter(
     (i) =>
       (i.sourceType === "VOD" || i.sourceType === "YOUTUBE") &&
       !isStudy(i) &&
+      !isKids(i) &&
+      !isNightStory(i) &&
       !isShorts(i) &&
-      !/\b(official\s+trailer|teaser\s+trailer|available\s+on\s+dgo)\b/i.test(i.name)
+      !isPromoOrScene(i)
   );
   const cinemaBlended = equalQuotaBlend(
     cinemaPool,

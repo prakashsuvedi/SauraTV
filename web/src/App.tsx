@@ -51,9 +51,11 @@ import {
   isAudioContent,
   isCinemaMovieContent,
   isKidsContent,
+  isKidsSeriesShow,
   isLiveTvContent,
+  isNightStoryContent,
+  isNonCinemaJunkOrPromo,
   isRecentPositiveMovie,
-  isSeriesContent,
   isShortsContent,
   isSportsContent,
   isStudyContent,
@@ -63,6 +65,7 @@ import {
 import {
   createStudyGroupCloud,
   isFirebaseWebConfigured,
+  isLightThemePalette,
   mergeGuestDataToCloud,
   postStudyNoteCloud,
   saveFavoriteCloud,
@@ -758,10 +761,18 @@ export function App() {
       onPersonalStreams: setPersonalStreams,
       onIsAdmin: setIsAdmin,
       onPreferences: (cloudPrefs) =>
-        setPrefs((prev) => ({
-          ...prev,
-          ...cloudPrefs,
-        })),
+        setPrefs((prev) => {
+          const samePolarity =
+            !cloudPrefs.themePalette ||
+            isLightThemePalette(prev.themePalette) === isLightThemePalette(cloudPrefs.themePalette);
+          return {
+            ...prev,
+            ...cloudPrefs,
+            themePalette: samePolarity ? prev.themePalette : (cloudPrefs.themePalette || prev.themePalette),
+            customPrimaryHex: prev.customPrimaryHex,
+            customAccentHex: prev.customAccentHex,
+          };
+        }),
     });
   }, [currentUser, catalogById]);
 
@@ -907,11 +918,6 @@ export function App() {
     return sortCatalogItems(eraFiltered, sortMode, regionMode);
   }, [visibleCatalog, allPlayableCinemaMovies, cinemaSubTab, cinemaEraFilter, sortMode, regionMode]);
 
-  const seriesItems = useMemo(
-    () => visibleCatalog.filter((c) => isSeriesContent(c)),
-    [visibleCatalog]
-  );
-
   const kidsItems = useMemo(
     () => allCatalog.filter((c) => c.healthStatus !== "QUARANTINED" && isKidsContent(c)),
     [allCatalog]
@@ -968,12 +974,14 @@ export function App() {
   }, [cloudStudyRooms, localStudyRooms]);
 
   const freshDropItems = useMemo(() => {
-    if (homeShard?.freshDrops?.length) return homeShard.freshDrops;
-    return sortCatalogItems(
-      visibleCatalog.filter((c) => c.isFreshDrop),
-      "VALUE_DESC",
-      "BALANCED_QUOTA"
-    );
+    const raw = homeShard?.freshDrops?.length
+      ? homeShard.freshDrops
+      : sortCatalogItems(
+          visibleCatalog.filter((c) => c.isFreshDrop),
+          "VALUE_DESC",
+          "BALANCED_QUOTA"
+        );
+    return raw.filter((c) => !isKidsContent(c) && !isNightStoryContent(c) && !isNonCinemaJunkOrPromo(c));
   }, [homeShard, visibleCatalog]);
 
   const newSinceLastVisitCount = useMemo(() => {
@@ -1755,6 +1763,48 @@ export function App() {
             {freshDropItems.length > 0 &&
               renderMediaRail("Fresh Drops Today (Balanced NP • IN • West • Global)", freshDropItems, "CINEMA", "wide")}
 
+            {allPlayableCinemaMovies.some((m) => m.category === "South Hindi Dub") && (
+              <section>
+                <div className="section-header">
+                  <h2 style={{ margin: 0, fontSize: 19 }}>South Indian • Malayalam, Telugu &amp; Tamil (Hindi Dubbed)</h2>
+                  <button
+                    type="button"
+                    className="pill-btn compact"
+                    onClick={() => {
+                      setCinemaSubTab("SOUTH_DUB");
+                      setActiveTab("CINEMA");
+                    }}
+                  >
+                    View All Dubbed
+                  </button>
+                </div>
+                <div className="rail-scroll wide-rail">
+                  {allPlayableCinemaMovies
+                    .filter((m) => m.category === "South Hindi Dub")
+                    .slice(0, 16)
+                    .map((item) => (
+                      <div
+                        key={`sd_${item.id}`}
+                        className="media-card"
+                        onClick={() => {
+                          addHabitMinutes(2);
+                          setActivePlayerItem(item);
+                        }}
+                      >
+                        {renderUniformThumb(item, item.acclaimBadge || item.qualityLabel, "WIDESCREEN_16_9")}
+                        <div className="card-body">
+                          <div className="card-title">{item.name}</div>
+                          <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                            <FlagBadge code={item.countryCode} countryName={item.countryName} size={12} />
+                            <span>{item.sourceOrigin} • ★ {item.ratingScore.toFixed(1)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </section>
+            )}
+
             {seriesShows.length > 0 && (
               <section>
                 <div className="section-header">
@@ -1771,7 +1821,7 @@ export function App() {
                   </button>
                 </div>
                 <div className="rail-scroll wide-rail">
-                  {seriesShows.slice(0, 12).map((show) => (
+                  {seriesShows.filter((s) => !isKidsSeriesShow(s)).slice(0, 12).map((show) => (
                     <div
                       key={show.seriesId}
                       className="media-card"
@@ -1797,8 +1847,8 @@ export function App() {
                       <div className="card-body">
                         <div className="card-title">{show.title}</div>
                         <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                          <FlagBadge code={regionFlagCode(show.regionPillar)} countryName={regionLabel(show.regionPillar)} size={12} />
-                          <span>{regionLabel(show.regionPillar)} • {show.language} • Val {Math.round(show.valueScore)}</span>
+                          <FlagBadge code={show.episodes?.[0]?.countryCode || regionFlagCode(show.regionPillar)} countryName={show.episodes?.[0]?.countryName || regionLabel(show.regionPillar)} size={12} />
+                          <span>{show.category} • {show.language} • Val {Math.round(show.valueScore)}</span>
                         </div>
                       </div>
                     </div>
@@ -2176,9 +2226,8 @@ export function App() {
               </section>
             )}
 
-            {/* Step 8: Series, Sports & Kids */}
+            {/* Step 8: Top Cinema, Sports & Kids */}
             {renderMediaRail("Top Rated Cinema & Trending", cinemaItems, "CINEMA", "default")}
-            {renderMediaRail("Binge Series & Classic Shows", seriesItems, "CINEMA", "default")}
             {renderMediaRail("Sports & Partner Portals", sportsItems, "LIVE_TV", "wide")}
             {renderMediaRail("Kids & Family Cartoons", kidsItems, "KIDS", "wide")}
           </div>
@@ -2369,12 +2418,15 @@ export function App() {
             </div>
 
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 18, alignItems: "center" }}>
-              <div className="segmented-control" role="tablist" aria-label="Cinema categories">
+              <div className="segmented-control" role="tablist" aria-label="Cinema categories" style={{ flexWrap: "wrap" }}>
                 {(
                   [
                     ["ALL", "All Cinema"],
                     ["MOVIES", "Movies"],
+                    ["SOUTH_DUB", "South Hindi Dub"],
                     ["SERIES", "Series"],
+                    ["PAK_DRAMA", "Pakistani Drama"],
+                    ["K_DRAMA", "K-Drama"],
                     ["DOCUMENTARIES", "Documentaries"],
                     ["CLASSIC", "Classics"],
                     ["RANKINGS", "Top 420 Rankings"],
@@ -2401,10 +2453,56 @@ export function App() {
               </button>
             </div>
 
-            {cinemaSubTab === "SERIES" && seriesShows.length > 0 ? (
+            {cinemaSubTab === "K_DRAMA" && (
+              <div
+                className="glass-panel"
+                style={{
+                  padding: "12px 16px",
+                  marginBottom: 16,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  flexWrap: "wrap",
+                  fontSize: 12.5,
+                  color: "var(--text-muted)",
+                }}
+              >
+                <span>
+                  <strong style={{ color: "var(--text)" }}>Official Free K-Dramas:</strong> Full episodes below stream legally from <strong>KBS WORLD TV</strong> with English/multi subtitles (unofficial Hindi-dub reuploads are excluded for safety). For licensed Hindi-dubbed K-Dramas, check official partners:
+                </span>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <a
+                    href="https://www.viki.com/categories/hindi-sub"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="pill-btn compact"
+                    style={{ textDecoration: "none" }}
+                  >
+                    <ExternalLink size={12} /> Rakuten Viki
+                  </a>
+                  <a
+                    href="https://www.youtube.com/@playflixofficial"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="pill-btn compact"
+                    style={{ textDecoration: "none" }}
+                  >
+                    <ExternalLink size={12} /> PlayFlix Official
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {(cinemaSubTab === "SERIES" || cinemaSubTab === "PAK_DRAMA" || cinemaSubTab === "K_DRAMA") && seriesShows.length > 0 ? (
               <div className="media-grid wide-grid">
                 {seriesShows
-                  .filter((s) => regionMode === "BALANCED_QUOTA" || s.regionPillar === regionMode)
+                  .filter((s) => {
+                    if (cinemaSubTab === "PAK_DRAMA") return s.category === "Pakistani Drama";
+                    if (cinemaSubTab === "K_DRAMA") return s.category === "K-Drama";
+                    if (isKidsSeriesShow(s)) return false;
+                    return regionMode === "BALANCED_QUOTA" || s.regionPillar === regionMode;
+                  })
                   .map((show) => (
                     <div
                       key={show.seriesId}
@@ -2426,8 +2524,8 @@ export function App() {
                       <div className="card-body">
                         <div className="card-title">{show.title}</div>
                         <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                          <FlagBadge code={regionFlagCode(show.regionPillar)} countryName={regionLabel(show.regionPillar)} size={12} />
-                          <span>{regionLabel(show.regionPillar)} • {show.language} • Val {Math.round(show.valueScore)}</span>
+                          <FlagBadge code={show.episodes?.[0]?.countryCode || regionFlagCode(show.regionPillar)} countryName={show.episodes?.[0]?.countryName || regionLabel(show.regionPillar)} size={12} />
+                          <span>{show.category} • {show.language} • Val {Math.round(show.valueScore)}</span>
                         </div>
                       </div>
                     </div>

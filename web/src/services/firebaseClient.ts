@@ -455,6 +455,10 @@ export async function saveUserRatingCloud(uid: string, rating: UserRating): Prom
   }
 }
 
+export function isLightThemePalette(palette: SauraThemePalette): boolean {
+  return palette === "CLEAN_MINIMALIST" || palette === "SOLARIZED_PAPER";
+}
+
 export async function savePreferencesCloud(
   uid: string,
   prefs: UserPreferences
@@ -462,7 +466,7 @@ export async function savePreferencesCloud(
   if (!db || !uid) return;
   const ref = doc(db, "users", uid, "preferences", "main");
   const existing = await getDoc(ref);
-  const themeMode = prefs.themePalette === "CLEAN_MINIMALIST" ? "LIGHT" : "DARK";
+  const themeMode = isLightThemePalette(prefs.themePalette) ? "LIGHT" : "DARK";
   const payload: Record<string, unknown> = {
     themeMode,
     preferredAudioLanguage: (prefs.preferredAudioLanguage || "auto").slice(0, 16),
