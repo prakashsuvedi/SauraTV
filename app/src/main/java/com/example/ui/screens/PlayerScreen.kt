@@ -148,6 +148,7 @@ import com.example.ui.theme.SoftLavender
 import com.example.ui.theme.StreamingBlue
 import com.example.ui.viewmodel.OttMainUiState
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 internal fun Context.findActivity(): ComponentActivity {
     var current = this
@@ -178,6 +179,23 @@ private fun formatDurationMs(ms: Long): String {
         "%d:%02d:%02d".format(hours, mins, secs)
     } else {
         "%02d:%02d".format(mins, secs)
+    }
+}
+
+private fun formatStreamSpeedTelemetry(bytesPerSec: Long, bandwidthBps: Long): String {
+    val effectiveBytes = if (bytesPerSec > 0L) bytesPerSec else (bandwidthBps / 8L).coerceAtLeast(0L)
+    if (effectiveBytes <= 0L) return "0.00 MB/s"
+    val mbPerSec = effectiveBytes / (1024.0 * 1024.0)
+    val mbps = if (bandwidthBps > 0L) bandwidthBps / 1_000_000.0 else (effectiveBytes * 8.0) / 1_000_000.0
+    val primary = if (mbPerSec >= 0.01) {
+        String.format(Locale.US, "%.2f MB/s", mbPerSec)
+    } else {
+        "${(effectiveBytes / 1024L).coerceAtLeast(1L)} KB/s"
+    }
+    return if (mbps >= 0.1) {
+        "$primary (${String.format(Locale.US, "%.1f", mbps)} Mb/s)"
+    } else {
+        primary
     }
 }
 
@@ -558,6 +576,20 @@ fun PlayerScreen(
                             }
                         }
                     }
+                }
+
+                if (!isInPipMode) {
+                    StreamTelemetryLowerBadge(
+                        qualityLabel = detectedResolutionLabel,
+                        speedLabel = formatStreamSpeedTelemetry(
+                            bytesPerSec = playbackState.measuredBytesPerSec,
+                            bandwidthBps = playbackState.streamBandwidthBps
+                        ),
+                        isActive = playbackState.measuredBytesPerSec > 0L || playbackState.streamBandwidthBps > 0L,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 10.dp, bottom = 46.dp)
+                    )
                 }
             } else {
                 val player = playbackState.player
@@ -1321,6 +1353,21 @@ fun PlayerScreen(
                             }
                         }
                     }
+                }
+
+                // Always-visible Lower-Side Quality & Running MB/s Telemetry Badge for ALL streams
+                if (!isInPipMode && playbackState.errorMessage == null && !uiState.sleepTimerPausedNotice) {
+                    StreamTelemetryLowerBadge(
+                        qualityLabel = detectedResolutionLabel,
+                        speedLabel = formatStreamSpeedTelemetry(
+                            bytesPerSec = playbackState.measuredBytesPerSec,
+                            bandwidthBps = playbackState.streamBandwidthBps
+                        ),
+                        isActive = playbackState.measuredBytesPerSec > 0L || playbackState.streamBandwidthBps > 0L,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 10.dp, bottom = if (controlsVisible) 56.dp else 10.dp)
+                    )
                 }
             }
         }
@@ -2393,6 +2440,51 @@ private fun TheaterToolsSheet(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun StreamTelemetryLowerBadge(
+    qualityLabel: String,
+    speedLabel: String,
+    isActive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.testTag("player_lower_telemetry_badge"),
+        shape = RoundedCornerShape(50),
+        color = Color(0xCC040814),
+        border = BorderStroke(1.dp, StreamingBlue.copy(alpha = 0.52f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (isActive) Color(0xFF22C58B) else PrismAmber)
+            )
+            Text(
+                text = qualityLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF38BDF8),
+                fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                text = "•",
+                style = MaterialTheme.typography.labelSmall,
+                color = PureWhite.copy(alpha = 0.5f)
+            )
+            Text(
+                text = speedLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = PureWhite,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }

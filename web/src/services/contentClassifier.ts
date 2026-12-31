@@ -170,9 +170,19 @@ export function isKDramaContent(item: CatalogItem): boolean {
   );
 }
 
+const COMEDY_RE =
+  /\b(comedy|chaplin|charlie\s+chaplin|mr\.?\s*bean|buster\s+keaton|three\s+stooges|laurel\s*(?:&|and)\s*hardy|slapstick|chhakka\s+panja|sherpa\s+dai|harold\s+lloyd|funny|humour|humor|satire|parody|sitcom|stand-?up)\b/i;
+
+export function isComedyContent(item: CatalogItem): boolean {
+  return COMEDY_RE.test(
+    `${item.id} ${item.name} ${item.category} ${item.genresCsv} ${item.seriesTitle || ""}`
+  );
+}
+
 export type CinemaSubTab =
   | "ALL"
   | "MOVIES"
+  | "COMEDY"
   | "SOUTH_DUB"
   | "SERIES"
   | "PAK_DRAMA"
@@ -187,6 +197,8 @@ export function matchesCinemaSubTab(item: CatalogItem, tab: CinemaSubTab): boole
   switch (tab) {
     case "MOVIES":
       return !isSeriesContent(item) && !isDocumentaryContent(item);
+    case "COMEDY":
+      return isComedyContent(item);
     case "SOUTH_DUB":
       return isSouthHindiDubContent(item);
     case "SERIES":

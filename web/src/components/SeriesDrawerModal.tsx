@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
-import { Bell, CheckCircle2, Play, Share2, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Bell, CheckCircle2, Play, Share2, Shuffle, X } from "lucide-react";
 import { regionFlagCode, regionLabel } from "../services/shardClient";
 import type { CatalogItem, SeriesShowGroup, WatchHistoryEntry } from "../types";
 import { FlagBadge } from "./FlagBadge";
 import { SmartMediaImage } from "./SmartMediaImage";
+
+type EpisodeSortOrder = "OLDEST" | "NEWEST" | "EP_ASC" | "TITLE_ASC" | "TITLE_DESC";
 
 interface SeriesDrawerModalProps {
   show: SeriesShowGroup | null;
@@ -25,6 +27,22 @@ export function SeriesDrawerModal({
   onShare,
 }: SeriesDrawerModalProps) {
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
+  const [epSort, setEpSort] = useState<EpisodeSortOrder>("EP_ASC");
+
+  const isClassicChrono = useMemo(() => {
+    if (!show) return false;
+    return (
+      show.seriesId.startsWith("arc_series_") ||
+      show.seriesId === "series_yt_mrbean" ||
+      /chaplin|keaton|stooges|slapstick|mr\s*bean/i.test(show.title)
+    );
+  }, [show]);
+
+  useEffect(() => {
+    if (show) {
+      setEpSort(isClassicChrono ? "OLDEST" : "EP_ASC");
+    }
+  }, [show, isClassicChrono]);
 
   const seasons = useMemo(() => {
     if (!show) return [1];
@@ -35,12 +53,35 @@ export function SeriesDrawerModal({
   if (!show) return null;
 
   const activeSeason = seasons.includes(selectedSeason) ? selectedSeason : seasons[0];
-  const visibleEpisodes = show.episodes.filter((e) => (e.seasonNumber || 1) === activeSeason);
+  const baseEpisodes = show.episodes.filter((e) => (e.seasonNumber || 1) === activeSeason);
+  const visibleEpisodes = [...baseEpisodes].sort((a, b) => {
+    switch (epSort) {
+      case "NEWEST":
+        return (b.releaseYear || 0) - (a.releaseYear || 0) || a.name.localeCompare(b.name);
+      case "OLDEST":
+        return (a.releaseYear || 9999) - (b.releaseYear || 9999) || a.name.localeCompare(b.name);
+      case "TITLE_ASC":
+        return a.name.localeCompare(b.name);
+      case "TITLE_DESC":
+        return b.name.localeCompare(a.name);
+      case "EP_ASC":
+      default:
+        return (a.episodeNumber || 0) - (b.episodeNumber || 0) || a.name.localeCompare(b.name);
+    }
+  });
+
   const watchedCount = show.episodes.filter((e) => watchHistory[e.id]?.completed).length;
   const pct = Math.round((watchedCount / Math.max(1, show.episodes.length)) * 100);
   const nextUp =
-    show.episodes.find((e) => !watchHistory[e.id]?.completed) || show.episodes[0];
+    visibleEpisodes.find((e) => !watchHistory[e.id]?.completed) || visibleEpisodes[0] || show.episodes[0];
   const isFollowed = followedIds.has(show.seriesId);
+  const years = show.episodes.map((e) => e.releaseYear || 0).filter((y) => y > 0);
+  const yearRange =
+    years.length > 0
+      ? Math.min(...years) === Math.max(...years)
+        ? `${Math.min(...years)}`
+        : `${Math.min(...years)}–${Math.max(...years)}`
+      : "";
 
   return (
     <div
@@ -78,6 +119,7 @@ export function SeriesDrawerModal({
               <span className="badge quality">
                 {show.seasonCount}S • {show.episodeCount} Episodes
               </span>
+              {yearRange && <span className="badge quality">{yearRange}</span>}
               <span className="badge quality">Value {Math.round(show.valueScore)}</span>
             </div>
             <h2 style={{ margin: "6px 0 4px", fontSize: 26 }}>{show.title}</h2>
@@ -96,6 +138,19 @@ export function SeriesDrawerModal({
                 >
                   <Play size={14} fill="currentColor" />
                   {watchedCount > 0 ? `Resume Ep ${nextUp.episodeNumber || 1}` : "Start Watching"}
+                </button>
+              )}
+              {visibleEpisodes.length > 1 && (
+                <button
+                  type="button"
+                  className="pill-btn"
+                  onClick={() => {
+                    const pick = visibleEpisodes[Math.floor(Math.random() * visibleEpisodes.length)];
+                    onPlayEpisode(pick);
+                    onClose();
+                  }}
+                >
+                  <Shuffle size={14} /> Shuffle
                 </button>
               )}
               <button
@@ -135,20 +190,41 @@ export function SeriesDrawerModal({
         </div>
 
         <div style={{ padding: 18 }}>
-          {seasons.length > 1 && (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
-              {seasons.map((s) => (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {seasons.length > 1 &&
+                seasons.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className={`pill-btn compact ${activeSeason === s ? "primary" : ""}`}
+                    onClick={() => setSelectedSeason(s)}
+                  >
+                    Season {s}
+                  </button>
+                ))}
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {(
+                [
+                  ["OLDEST", "Oldest → Newest"],
+                  ["NEWEST", "Newest → Oldest"],
+                  ["EP_ASC", "Ep #"],
+                  ["TITLE_ASC", "A → Z"],
+                  ["TITLE_DESC", "Z → A"],
+                ] as Array<[EpisodeSortOrder, string]>
+              ).map(([id, label]) => (
                 <button
-                  key={s}
+                  key={id}
                   type="button"
-                  className={`pill-btn compact ${activeSeason === s ? "primary" : ""}`}
-                  onClick={() => setSelectedSeason(s)}
+                  className={`pill-btn compact ${epSort === id ? "primary" : ""}`}
+                  onClick={() => setEpSort(id)}
                 >
-                  Season {s}
+                  {label}
                 </button>
               ))}
             </div>
-          )}
+          </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: "44vh", overflowY: "auto" }}>
             {visibleEpisodes.map((ep, idx) => {
@@ -190,11 +266,25 @@ export function SeriesDrawerModal({
                     />
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div className="card-title" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <div className="card-title" style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       {done && <CheckCircle2 size={13} color="#22C58B" />}
                       <span style={{ color: "var(--accent-soft)", fontSize: 12 }}>
                         E{ep.episodeNumber || idx + 1}
                       </span>
+                      {ep.releaseYear > 0 && (
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            color: "var(--accent)",
+                            background: "color-mix(in srgb, var(--accent) 14%, transparent)",
+                            padding: "1px 6px",
+                            borderRadius: 999,
+                          }}
+                        >
+                          {ep.releaseYear}
+                        </span>
+                      )}
                       <span>{ep.name}</span>
                     </div>
                     <div className="card-meta">{ep.durationLabel || "Episode"} • {ep.qualityLabel}</div>

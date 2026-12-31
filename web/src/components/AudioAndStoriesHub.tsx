@@ -4,6 +4,7 @@ import {
   CloudRain,
   Mic,
   Moon,
+  Pause,
   Play,
   Radio,
   RefreshCw,
@@ -25,7 +26,7 @@ import type {
 } from "../types";
 import { FlagBadge } from "./FlagBadge";
 import { PodcastHubView } from "./PodcastHubView";
-import { RealAudioStoriesPanel } from "./RealAudioStoriesPanel";
+import { RealAudioStoriesPanel, type AudioProgressEntry } from "./RealAudioStoriesPanel";
 import { SmartMediaImage } from "./SmartMediaImage";
 
 interface AudioAndStoriesHubProps {
@@ -34,7 +35,14 @@ interface AudioAndStoriesHubProps {
   podcastShows?: PodcastShow[];
   followedIds?: Set<string>;
   activeAudio: CatalogItem | null;
+  isAudioPlaying?: boolean;
+  audioCurrentSec?: number;
+  audioDurationSec?: number;
+  audioProgress?: Record<string, AudioProgressEntry>;
   onPlayAudio: (item: CatalogItem) => void;
+  onPlayAudioWithQueue?: (item: CatalogItem, queue: CatalogItem[]) => void;
+  onToggleAudioPlayPause?: () => void;
+  onSeekAudioRelative?: (deltaSec: number) => void;
   onOpenWatchPlayer: (item: CatalogItem) => void;
   onToggleFollow?: (id: string, label: string) => void;
   onPlayPodcastEpisode?: (show: PodcastShow, episode: PodcastEpisode) => void;
@@ -222,7 +230,14 @@ export function AudioAndStoriesHub({
   podcastShows = [],
   followedIds = new Set(),
   activeAudio,
+  isAudioPlaying = false,
+  audioCurrentSec = 0,
+  audioDurationSec = 0,
+  audioProgress = {},
   onPlayAudio,
+  onPlayAudioWithQueue,
+  onToggleAudioPlayPause,
+  onSeekAudioRelative,
   onOpenWatchPlayer,
   onToggleFollow,
   onPlayPodcastEpisode,
@@ -246,6 +261,7 @@ export function AudioAndStoriesHub({
   // Sleepy narration controls
   const [speakingIndex, setSpeakingIndex] = useState<number | null>(null);
   const [isNarrating, setIsNarrating] = useState(false);
+  const [isNarrationPaused, setIsNarrationPaused] = useState(false);
   const [sleepRate, setSleepRate] = useState(0.68);
   const [sleepPitch, setSleepPitch] = useState(0.78);
   const [pauseMs, setPauseMs] = useState(1450);
@@ -260,6 +276,7 @@ export function AudioAndStoriesHub({
   const narrateSessionRef = useRef(0);
   const pauseTimerRef = useRef<number | null>(null);
   const ambientSynthRef = useRef<SleepAmbientSynth | null>(null);
+  const storiesListRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setSubTab(initialSubTab);
@@ -328,6 +345,18 @@ export function AudioAndStoriesHub({
     }
     setSpeakingIndex(null);
     setIsNarrating(false);
+    setIsNarrationPaused(false);
+  };
+
+  const togglePauseSpeech = () => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (window.speechSynthesis.paused || isNarrationPaused) {
+      window.speechSynthesis.resume();
+      setIsNarrationPaused(false);
+    } else {
+      window.speechSynthesis.pause();
+      setIsNarrationPaused(true);
+    }
   };
 
   useEffect(() => {
@@ -425,11 +454,11 @@ export function AudioAndStoriesHub({
 
   return (
     <div className="page-container">
-      <div className="section-header">
-        <div>
+      <div className="section-header" style={{ minWidth: 0 }}>
+        <div style={{ flex: "1 1 320px", minWidth: 0 }}>
           <h1 style={{ margin: 0, fontSize: 28 }}>Audio Hub &amp; Real Audio Stories</h1>
           <p style={{ margin: "4px 0 0", color: "var(--text-muted)", fontSize: 14 }}>
-            {radioStations.length} Live FM stations, {podcastShows.length || podcasts.length} Podcast Shows, and 19 Human-Narrated Long Story Shows (Mystery, Horror, Thriller, Novels &amp; Deep Sleep).
+            {radioStations.length} Live FM stations, {podcastShows.length || podcasts.length} Podcast Shows, and 33 Human-Narrated Long Story Shows (Mystery, Horror, Thriller, LibriVox Classics &amp; Deep Sleep).
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -577,27 +606,50 @@ export function AudioAndStoriesHub({
           </div>
 
           {storiesMode === "REAL_AUDIO" ? (
-            <RealAudioStoriesPanel activeAudio={activeAudio} onPlayAudio={onPlayAudio} />
+            <RealAudioStoriesPanel
+              activeAudio={activeAudio}
+              isAudioPlaying={isAudioPlaying}
+              audioCurrentSec={audioCurrentSec}
+              audioDurationSec={audioDurationSec}
+              audioProgress={audioProgress}
+              onPlayAudio={onPlayAudio}
+              onPlayAudioWithQueue={onPlayAudioWithQueue}
+              onToggleAudioPlayPause={onToggleAudioPlayPause}
+              onSeekAudioRelative={onSeekAudioRelative}
+            />
           ) : (
             <div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16, alignItems: "center" }}>
-            {(["ALL", "ENGLISH", "HINDI", "NEPALI"] as const).map((lang) => (
-              <button
-                key={lang}
-                type="button"
-                className={`pill-btn ${storyLang === lang ? "primary" : ""}`}
-                onClick={() => setStoryLang(lang)}
-              >
-                {lang}
-              </button>
-            ))}
+            {(["ALL", "ENGLISH", "HINDI", "NEPALI"] as const).map((lang) => {
+              const count =
+                lang === "ALL"
+                  ? SAURATV_STORIES.length
+                  : SAURATV_STORIES.filter((s) => s.language === lang).length;
+              return (
+                <button
+                  key={lang}
+                  type="button"
+                  className={`pill-btn ${storyLang === lang ? "primary" : ""}`}
+                  onClick={() => {
+                    setStoryLang(lang);
+                    setStoryAudience("ALL");
+                    storiesListRef.current?.scrollTo({ top: 0 });
+                  }}
+                >
+                  {lang} ({count})
+                </button>
+              );
+            })}
             <span style={{ width: 1, height: 22, background: "var(--border)", margin: "0 4px" }} />
             {(["ALL", "DAILY_NIGHT", "KIDS", "GENERAL"] as const).map((aud) => (
               <button
                 key={aud}
                 type="button"
                 className={`pill-btn ${storyAudience === aud ? "primary" : ""}`}
-                onClick={() => setStoryAudience(aud)}
+                onClick={() => {
+                  setStoryAudience(aud);
+                  storiesListRef.current?.scrollTo({ top: 0 });
+                }}
               >
                 {aud === "DAILY_NIGHT" ? "🌙 Deep Sleep Night" : aud.replace("_", " ")}
               </button>
@@ -605,7 +657,7 @@ export function AudioAndStoriesHub({
           </div>
 
           <div className="stories-layout">
-            <div className="stories-list">
+            <div className="stories-list" ref={storiesListRef} key={`written-${storyLang}-${storyAudience}`}>
               {filteredStories.map((story) => {
                 const selected = activeStory?.id === story.id;
                 return (
@@ -635,7 +687,7 @@ export function AudioAndStoriesHub({
 
             {activeStory && (
               <div
-                className={`sleep-reader-card ${isNarrating ? "breathing" : ""}`}
+                className={`sleep-reader-card ${isNarrating && !isNarrationPaused ? "breathing" : ""}`}
                 style={{
                   background:
                     readerTheme === "MIDNIGHT"
@@ -648,16 +700,33 @@ export function AudioAndStoriesHub({
                 {/* Narration toolbar */}
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      className="pill-btn primary"
-                      onClick={() =>
-                        isNarrating ? stopSpeech() : startSleepyNarration(activeStory)
-                      }
-                    >
-                      {isNarrating ? <Square size={14} /> : <Volume2 size={14} />}
-                      {isNarrating ? "Stop Narration" : "Listen • Sleepy Voice"}
-                    </button>
+                    {isNarrating ? (
+                      <>
+                        <button
+                          type="button"
+                          className="pill-btn primary"
+                          onClick={togglePauseSpeech}
+                        >
+                          {isNarrationPaused ? <Play size={14} /> : <Pause size={14} />}
+                          {isNarrationPaused ? "Resume" : "Pause"}
+                        </button>
+                        <button
+                          type="button"
+                          className="pill-btn"
+                          onClick={stopSpeech}
+                        >
+                          <Square size={14} /> Stop
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="pill-btn primary"
+                        onClick={() => startSleepyNarration(activeStory)}
+                      >
+                        <Volume2 size={14} /> Listen • Sleepy Voice
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="pill-btn"

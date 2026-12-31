@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SignalWifiOff
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.SportsCricket
@@ -3536,21 +3537,43 @@ fun SeriesDetailSheet(
     onDismiss: () -> Unit
 ) {
     val seasons = remember(series.seriesId, series.episodes.size) { series.seasons }
+    val isClassicChrono = remember(series.seriesId, series.title) {
+        series.seriesId.startsWith("arc_series_") ||
+            series.seriesId == "series_yt_mrbean" ||
+            Regex("chaplin|keaton|stooges|slapstick|mr\\s*bean", RegexOption.IGNORE_CASE)
+                .containsMatchIn(series.title)
+    }
+    var episodeSortMode by remember(series.seriesId) {
+        mutableStateOf(if (isClassicChrono) "OLDEST" else "EP_ASC")
+    }
     var selectedSeason by remember(series.seriesId) { mutableStateOf<Int?>(null) }
     val historyByStreamId = remember(watchHistory) {
         watchHistory.associateBy { it.streamId }
     }
-    val orderedEpisodes = remember(series.episodes, selectedSeason) {
-        val base = series.episodes.sortedWith(
-            compareBy<ChannelWithPrograms>(
-                { it.channel.seasonNumber.coerceAtLeast(1) },
-                { it.channel.episodeNumber },
-                { it.channel.name }
+    val orderedEpisodes = remember(series.episodes, selectedSeason, episodeSortMode) {
+        val seasonFiltered = selectedSeason?.let { s ->
+            series.episodes.filter { it.channel.seasonNumber.coerceAtLeast(1) == s }
+        } ?: series.episodes
+        when (episodeSortMode) {
+            "NEWEST" -> seasonFiltered.sortedWith(
+                compareByDescending<ChannelWithPrograms> { it.channel.releaseYear }
+                    .thenBy { it.channel.name.lowercase() }
             )
-        )
-        selectedSeason?.let { s ->
-            base.filter { it.channel.seasonNumber.coerceAtLeast(1) == s }
-        } ?: base
+            "OLDEST" -> seasonFiltered.sortedWith(
+                compareBy<ChannelWithPrograms> {
+                    if (it.channel.releaseYear > 0) it.channel.releaseYear else Int.MAX_VALUE
+                }.thenBy { it.channel.name.lowercase() }
+            )
+            "TITLE_ASC" -> seasonFiltered.sortedBy { it.channel.name.lowercase() }
+            "TITLE_DESC" -> seasonFiltered.sortedByDescending { it.channel.name.lowercase() }
+            else -> seasonFiltered.sortedWith(
+                compareBy<ChannelWithPrograms>(
+                    { it.channel.seasonNumber.coerceAtLeast(1) },
+                    { it.channel.episodeNumber },
+                    { it.channel.name }
+                )
+            )
+        }
     }
     val ctaEpisode = remember(series.episodes, historyByStreamId, currentChannelId) {
         val sortedAll = series.episodes.sortedWith(
@@ -3660,31 +3683,57 @@ fun SeriesDetailSheet(
                     ctaHistory != null && !ctaHistory.completed && ctaHistory.positionMs > 0L -> "Resume"
                     else -> "Start Watching"
                 }
-                Button(
-                    onClick = {
-                        onDismiss()
-                        onEpisodeClick(ctaEpisode)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("series_primary_cta_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    shape = RoundedCornerShape(14.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "$ctaPrefix ${ctaEpisode.channel.episodeCodeLabel}",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Button(
+                        onClick = {
+                            onDismiss()
+                            onEpisodeClick(ctaEpisode)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("series_primary_cta_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "$ctaPrefix ${ctaEpisode.channel.episodeCodeLabel}",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (orderedEpisodes.size > 1) {
+                        OutlinedButton(
+                            onClick = {
+                                val pick = orderedEpisodes.random()
+                                onDismiss()
+                                onEpisodeClick(pick)
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("series_shuffle_button"),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shuffle,
+                                contentDescription = "Play random episode",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Shuffle")
+                        }
+                    }
                 }
             }
 
@@ -3707,10 +3756,34 @@ fun SeriesDetailSheet(
                 }
             }
 
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val sortOptions = listOf(
+                    "OLDEST" to "Oldest → Newest",
+                    "NEWEST" to "Newest → Oldest",
+                    "EP_ASC" to "Ep #",
+                    "TITLE_ASC" to "A → Z",
+                    "TITLE_DESC" to "Z → A"
+                )
+                items(sortOptions) { (mode, label) ->
+                    FilterChip(
+                        selected = episodeSortMode == mode,
+                        onClick = { episodeSortMode = mode },
+                        label = { Text(label) },
+                        modifier = Modifier.testTag("series_sort_${mode.lowercase()}")
+                    )
+                }
+            }
+
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
             Text(
-                text = "Sequential Episode Guide (1 -> ${orderedEpisodes.size})",
+                text = when (episodeSortMode) {
+                    "OLDEST" -> "Chronological Episodes (${orderedEpisodes.size} • Oldest → Newest)"
+                    "NEWEST" -> "Latest Episodes (${orderedEpisodes.size} • Newest → Oldest)"
+                    "TITLE_ASC" -> "Alphabetical (${orderedEpisodes.size} • A → Z)"
+                    "TITLE_DESC" -> "Reverse Alphabetical (${orderedEpisodes.size} • Z → A)"
+                    else -> "Sequential Episode Guide (1 -> ${orderedEpisodes.size})"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -3786,6 +3859,7 @@ fun SeriesDetailSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     val epMeta = buildList {
+                                        if (ep.releaseYear > 0) add(ep.releaseYear.toString())
                                         add(ep.durationLabel.ifBlank { "Episode" })
                                         add(ep.qualityLabel.ifBlank { "HD" })
                                         if (isCompleted) add("Watched")

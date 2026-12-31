@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NightlightRound
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
@@ -446,7 +448,7 @@ fun LazyGridScope.storiesHubItems(
         val storyRows = filteredStories.chunked(adaptiveGridCols)
         items(
             items = storyRows,
-            key = { row -> "story_row_${row.first().id}" },
+            key = { row -> "story_row_${selectedLanguage.name}_${selectedAudience.name}_${row.joinToString("_") { it.id }}" },
             span = { GridItemSpan(columns) }
         ) { rowItems ->
             Row(
@@ -636,7 +638,9 @@ fun StoryReaderDialog(
     var fontScaleSp by remember { mutableIntStateOf(18) }
     var speechRate by remember { mutableFloatStateOf(0.9f) }
     var isSpeaking by remember { mutableStateOf(false) }
+    var isPaused by remember { mutableStateOf(false) }
     var activeParagraphIndex by remember { mutableIntStateOf(-1) }
+    var pausedParagraphIndex by remember { mutableIntStateOf(0) }
     var ttsStatusMessage by remember { mutableStateOf<String?>(null) }
     var ttsReady by remember { mutableStateOf(false) }
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
@@ -647,6 +651,7 @@ fun StoryReaderDialog(
         tts.stop()
         tts.setSpeechRate(speechRate)
         isSpeaking = true
+        isPaused = false
         for (idx in index until story.paragraphs.size) {
             val queueMode = if (idx == index) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
             val params = Bundle()
@@ -806,34 +811,66 @@ fun StoryReaderDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     item {
-                        Button(
-                            onClick = {
-                                if (isSpeaking) {
-                                    ttsEngine?.stop()
-                                    isSpeaking = false
-                                    activeParagraphIndex = -1
-                                } else {
-                                    speakAllFrom(0)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Button(
+                                onClick = {
+                                    if (isSpeaking) {
+                                        pausedParagraphIndex = activeParagraphIndex.coerceAtLeast(0)
+                                        ttsEngine?.stop()
+                                        isSpeaking = false
+                                        isPaused = true
+                                    } else if (isPaused) {
+                                        speakAllFrom(pausedParagraphIndex)
+                                    } else {
+                                        speakAllFrom(0)
+                                    }
+                                },
+                                enabled = ttsReady,
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = paperTheme.accent,
+                                    contentColor = Color(0xFF14100B)
+                                ),
+                                modifier = Modifier.testTag("story_reader_tts_button")
+                            ) {
+                                Icon(
+                                    imageVector = when {
+                                        isSpeaking -> Icons.Default.Pause
+                                        isPaused -> Icons.Default.PlayArrow
+                                        else -> Icons.Default.RecordVoiceOver
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = when {
+                                        isSpeaking -> "Pause Voice"
+                                        isPaused -> "Resume Voice"
+                                        else -> "Listen Aloud"
+                                    },
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (isSpeaking || isPaused) {
+                                OutlinedButton(
+                                    onClick = {
+                                        ttsEngine?.stop()
+                                        isSpeaking = false
+                                        isPaused = false
+                                        activeParagraphIndex = -1
+                                        pausedParagraphIndex = 0
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.testTag("story_reader_stop_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Stop,
+                                        contentDescription = "Stop voice",
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
-                            },
-                            enabled = ttsReady,
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = paperTheme.accent,
-                                contentColor = Color(0xFF14100B)
-                            ),
-                            modifier = Modifier.testTag("story_reader_tts_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isSpeaking) Icons.Default.Stop else Icons.Default.RecordVoiceOver,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (isSpeaking) "Stop Voice" else "Listen Aloud",
-                                fontWeight = FontWeight.Bold
-                            )
+                            }
                         }
                     }
                     item {

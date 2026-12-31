@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 import * as dashjs from "dashjs";
 import {
+  Activity,
   AlertTriangle,
   ExternalLink,
   Heart,
@@ -77,8 +78,31 @@ export function UnifiedPlayer({
   const [progressMs, setProgressMs] = useState(resumePositionMs);
   const [durationMs, setDurationMs] = useState(0);
   const [upNextCountdown, setUpNextCountdown] = useState<number | null>(null);
+  const [activeQualityText, setActiveQualityText] = useState<string>(item.qualityLabel || "HD");
+  const [streamBytesPerSec, setStreamBytesPerSec] = useState<number>(0);
+  const [streamBitrateMbps, setStreamBitrateMbps] = useState<number>(0);
 
   const hlsInstanceRef = useRef<Hls | null>(null);
+
+  const formatQualityFromHeight = (h: number, fallback?: string): string => {
+    if (h >= 2160) return "4K 2160p";
+    if (h >= 1440) return "1440p QHD";
+    if (h >= 1080) return "1080p FHD";
+    if (h >= 720) return "720p HD";
+    if (h >= 480) return "480p SD";
+    if (h > 0) return `${h}p`;
+    return fallback || "HD";
+  };
+
+  const formatSpeedDisplay = (bytesPerSec: number, mbps: number): string => {
+    if (bytesPerSec > 0) {
+      const mbPerSec = bytesPerSec / (1024 * 1024);
+      const primary = mbPerSec >= 0.01 ? `${mbPerSec.toFixed(2)} MB/s` : `${Math.max(1, Math.round(bytesPerSec / 1024))} KB/s`;
+      const effectiveMbps = mbps > 0 ? mbps : (bytesPerSec * 8) / 1_000_000;
+      return `${primary} (${effectiveMbps.toFixed(1)} Mb/s)`;
+    }
+    return "Measuring MB/s...";
+  };
 
   const mirrorUrls = useMemo(() => {
     const list = [item.streamUrl];
@@ -106,15 +130,38 @@ export function UnifiedPlayer({
     setQualityLevels([]);
     setSelectedLevel(-1);
     setUpNextCountdown(null);
-  }, [item.id, engine]);
+    setActiveQualityText(
+      engine === "native_audio" ? "Audio Stream" : item.qualityLabel || "HD"
+    );
+    setStreamBytesPerSec(0);
+    setStreamBitrateMbps(0);
+  }, [item.id, item.qualityLabel, engine]);
 
   useEffect(() => {
     const videoEl = videoRef.current;
-    if (!videoEl) return;
     if (engine === "youtube" || engine === "tiktok" || engine === "portal") {
       setStatusLabel("Ready");
-      return;
+      setActiveQualityText(item.qualityLabel || "HD");
+      const updateNetSpeed = () => {
+        const conn = (navigator as unknown as { connection?: { downlink?: number } }).connection;
+        const downlinkMbps = typeof conn?.downlink === "number" && conn.downlink > 0 ? conn.downlink : 0;
+        if (downlinkMbps > 0) {
+          setStreamBitrateMbps(downlinkMbps);
+          setStreamBytesPerSec((downlinkMbps * 1_000_000) / 8);
+        }
+      };
+      updateNetSpeed();
+      const conn = (navigator as unknown as {
+        connection?: { addEventListener?: (t: string, cb: () => void) => void; removeEventListener?: (t: string, cb: () => void) => void };
+      }).connection;
+      conn?.addEventListener?.("change", updateNetSpeed);
+      const id = window.setInterval(updateNetSpeed, 2500);
+      return () => {
+        window.clearInterval(id);
+        conn?.removeEventListener?.("change", updateNetSpeed);
+      };
     }
+    if (!videoEl) return;
 
     let destroyed = false;
     let hls: Hls | null = null;
@@ -149,6 +196,22 @@ export function UnifiedPlayer({
       setErrorMsg(reason);
     };
 
+    let lastDecodedBytes = 0;
+    let lastSampleAtMs = performance.now();
+
+    const syncVideoResolution = () => {
+      if (destroyed) return;
+      if (engine === "native_audio") {
+        setActiveQualityText(item.qualityLabel || "Audio Stream");
+        return;
+      }
+      if (videoEl.videoHeight > 0) {
+        setActiveQualityText(formatQualityFromHeight(videoEl.videoHeight, item.qualityLabel));
+      }
+    };
+    videoEl.addEventListener("loadedmetadata", syncVideoResolution);
+    videoEl.addEventListener("resize", syncVideoResolution);
+
     if (engine === "hls") {
       if (Hls.isSupported()) {
         hls = new Hls({
@@ -167,10 +230,43 @@ export function UnifiedPlayer({
           }));
           setQualityLevels(levels);
           setStatusLabel("Live Adaptive HLS");
+          const firstLvl = data.levels[hls?.currentLevel ?? 0] || data.levels[0];
+          if (firstLvl?.height) {
+            setActiveQualityText(formatQualityFromHeight(firstLvl.height, item.qualityLabel));
+          }
           if (resumePositionMs > 3000 && item.sourceType !== "LIVE_TV") {
             videoEl.currentTime = resumePositionMs / 1000;
           }
           videoEl.play().catch(() => {});
+        });
+        hls.on(Hls.Events.LEVEL_SWITCHED, (_evt, data) => {
+          if (destroyed || !hls) return;
+          const lvl = hls.levels[data.level];
+          if (lvl) {
+            if (lvl.height > 0) {
+              setActiveQualityText(formatQualityFromHeight(lvl.height, item.qualityLabel));
+            }
+            if (lvl.bitrate > 0) {
+              setStreamBitrateMbps(lvl.bitrate / 1_000_000);
+            }
+          }
+        });
+        hls.on(Hls.Events.FRAG_LOADED, (_evt, data) => {
+          if (destroyed) return;
+          const stats = data.frag?.stats;
+          const loadedBytes = stats?.loaded ?? 0;
+          const loadStart = stats?.loading?.start ?? 0;
+          const loadEnd = stats?.loading?.end ?? 0;
+          const durationSec = Math.max(0.02, (loadEnd - loadStart) / 1000);
+          if (loadedBytes > 0) {
+            const sampleBps = loadedBytes / durationSec;
+            setStreamBytesPerSec((prev) => (prev > 0 ? prev * 0.4 + sampleBps * 0.6 : sampleBps));
+            const estMbps =
+              hls && hls.bandwidthEstimate > 0
+                ? hls.bandwidthEstimate / 1_000_000
+                : (sampleBps * 8) / 1_000_000;
+            setStreamBitrateMbps(estMbps);
+          }
         });
         hls.on(Hls.Events.ERROR, (_evt, data) => {
           if (data.fatal) {
@@ -193,6 +289,7 @@ export function UnifiedPlayer({
     } else {
       videoEl.src = targetUrl;
       videoEl.onloadedmetadata = () => {
+        syncVideoResolution();
         if (resumePositionMs > 3000 && item.sourceType !== "LIVE_TV" && Number.isFinite(videoEl.duration)) {
           videoEl.currentTime = Math.min(resumePositionMs / 1000, Math.max(0, videoEl.duration - 5));
         }
@@ -204,8 +301,50 @@ export function UnifiedPlayer({
       setStatusLabel(engine === "native_audio" ? "Live Audio Stream" : "Direct HD Media");
     }
 
+    const telemetryInterval = window.setInterval(() => {
+      if (destroyed) return;
+      syncVideoResolution();
+      if (hls && hls.bandwidthEstimate > 0) {
+        setStreamBytesPerSec((prev) => (prev > 0 ? prev : hls!.bandwidthEstimate / 8));
+        setStreamBitrateMbps((prev) => (prev > 0 ? prev : hls!.bandwidthEstimate / 1_000_000));
+        return;
+      }
+      if (dashPlayer) {
+        const kbps = dashPlayer.getAverageThroughput("video");
+        if (kbps > 0) {
+          setStreamBytesPerSec((kbps * 1000) / 8);
+          setStreamBitrateMbps(kbps / 1000);
+          return;
+        }
+      }
+      const mediaEl = videoEl as HTMLVideoElement & {
+        webkitVideoDecodedByteCount?: number;
+        webkitAudioDecodedByteCount?: number;
+      };
+      const totalDecoded =
+        (mediaEl.webkitVideoDecodedByteCount || 0) + (mediaEl.webkitAudioDecodedByteCount || 0);
+      const nowMs = performance.now();
+      const dtSec = Math.max(0.25, (nowMs - lastSampleAtMs) / 1000);
+      if (totalDecoded > lastDecodedBytes && lastDecodedBytes > 0) {
+        const bps = (totalDecoded - lastDecodedBytes) / dtSec;
+        setStreamBytesPerSec((prev) => (prev > 0 ? prev * 0.45 + bps * 0.55 : bps));
+        setStreamBitrateMbps((bps * 8) / 1_000_000);
+      } else {
+        const conn = (navigator as unknown as { connection?: { downlink?: number } }).connection;
+        if (typeof conn?.downlink === "number" && conn.downlink > 0) {
+          setStreamBitrateMbps((prev) => (prev > 0 ? prev : conn.downlink!));
+          setStreamBytesPerSec((prev) => (prev > 0 ? prev : (conn.downlink! * 1_000_000) / 8));
+        }
+      }
+      lastDecodedBytes = totalDecoded;
+      lastSampleAtMs = nowMs;
+    }, 1000);
+
     return () => {
       destroyed = true;
+      window.clearInterval(telemetryInterval);
+      videoEl.removeEventListener("loadedmetadata", syncVideoResolution);
+      videoEl.removeEventListener("resize", syncVideoResolution);
       hlsInstanceRef.current = null;
       if (hls) hls.destroy();
       if (dashPlayer) dashPlayer.reset();
@@ -465,6 +604,75 @@ export function UnifiedPlayer({
               </div>
             </div>
           )}
+          {/* Persistent Lower-Left Quality & Running MB/s HUD (All Streams incl. Fullscreen) */}
+          <div
+            data-testid="player-lower-telemetry-hud"
+            style={{
+              position: "absolute",
+              left: 10,
+              bottom: engine === "youtube" || engine === "tiktok" ? 48 : 54,
+              zIndex: 8,
+              pointerEvents: "none",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "4px 10px",
+              borderRadius: 999,
+              background: "rgba(4, 8, 20, 0.78)",
+              backdropFilter: "blur(8px)",
+              border: "1px solid rgba(5, 203, 253, 0.38)",
+              color: "#F8FAFC",
+              fontSize: 11.5,
+              fontWeight: 700,
+              fontVariantNumeric: "tabular-nums",
+              maxWidth: "calc(100% - 20px)",
+            }}
+          >
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: "50%",
+                background: streamBytesPerSec > 0 ? "#22C58B" : "#F5B731",
+                flexShrink: 0,
+              }}
+            />
+            <span style={{ color: "#38BDF8", fontWeight: 800 }}>{activeQualityText}</span>
+            <span style={{ opacity: 0.45 }}>•</span>
+            <span>{formatSpeedDisplay(streamBytesPerSec, streamBitrateMbps)}</span>
+          </div>
+        </div>
+
+        {/* Lower Telemetry Bar directly beneath the video player (visible on ALL streams) */}
+        <div
+          style={{
+            marginTop: 10,
+            padding: "7px 12px",
+            borderRadius: 10,
+            background: "var(--surface)",
+            border: "1px solid var(--border)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 10,
+            fontSize: 12.5,
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <Activity size={14} color="var(--accent)" />
+            <span style={{ color: "var(--text-muted)", fontWeight: 600 }}>Quality:</span>
+            <span className="badge quality">{activeQualityText}</span>
+            <span style={{ color: "var(--border-strong)" }}>|</span>
+            <span style={{ color: "var(--text-muted)", fontWeight: 600 }}>Speed:</span>
+            <strong style={{ color: streamBytesPerSec > 0 ? "#22C58B" : "var(--text)" }}>
+              {formatSpeedDisplay(streamBytesPerSec, streamBitrateMbps)}
+            </strong>
+          </div>
+          <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+            {statusLabel} &bull; {engine.toUpperCase()}
+          </span>
         </div>
 
         {/* YouTube Region-Block / Embed-Restriction Escape Helper */}

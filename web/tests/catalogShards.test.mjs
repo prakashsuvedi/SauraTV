@@ -67,3 +67,75 @@ test("Podcasts shard contains organized shows with direct HTTPS audio enclosures
     assert.ok(rev.sourceName && rev.title && rev.publishedAtIso);
   }
 });
+
+test("Audio stories shard contains 30+ human-narrated shows with direct HTTPS MP3 enclosures and artwork", () => {
+  const stories = readShard("audioStories");
+  assert.ok(Array.isArray(stories.shows), "audioStories.shows must be an array");
+  assert.ok(stories.shows.length >= 30, `expected >= 30 audio story shows, got ${stories.shows.length}`);
+  const langs = new Set();
+  let epCount = 0;
+  for (const show of stories.shows) {
+    assert.ok(show.title && show.artworkUrl.startsWith("https://"), `invalid artwork on ${show.title}`);
+    langs.add(show.language);
+    for (const ep of show.episodes) {
+      assert.ok(ep.audioUrl.startsWith("https://"), `non-HTTPS audio url on ${ep.title}`);
+      epCount += 1;
+    }
+  }
+  assert.ok(epCount >= 300, `expected >= 300 HTTPS audio story episodes, got ${epCount}`);
+  for (const lang of ["NEPALI", "HINDI", "BENGALI", "MALAYALAM", "TAMIL", "ENGLISH"]) {
+    assert.ok(langs.has(lang), `missing audio story language ${lang}`);
+  }
+});
+
+test("Classic comedy series are ordered chronologically and no FULL MOVIE leaks into shorts.json", () => {
+  const series = readShard("series");
+  const chaplin = series.shows.find((s) => s.seriesId === "arc_series_chaplin_classics");
+  assert.ok(chaplin && chaplin.episodes.length >= 15, "Charlie Chaplin Classics missing");
+  for (let i = 1; i < chaplin.episodes.length; i += 1) {
+    assert.ok(
+      (chaplin.episodes[i].releaseYear || 0) >= (chaplin.episodes[i - 1].releaseYear || 0),
+      `Chaplin episode out of chronological order at index ${i}`
+    );
+  }
+  const keaton = series.shows.find((s) => s.seriesId === "arc_series_buster_keaton");
+  assert.ok(keaton && keaton.episodes.length >= 3, "Buster Keaton Classics missing");
+  for (let i = 1; i < keaton.episodes.length; i += 1) {
+    assert.ok(
+      (keaton.episodes[i].releaseYear || 0) >= (keaton.episodes[i - 1].releaseYear || 0),
+      `Keaton episode out of chronological order at index ${i}`
+    );
+  }
+  const shorts = readShard("shorts");
+  for (const s of shorts.items) {
+    assert.ok(
+      !/full\s+movie/i.test(s.durationLabel || ""),
+      `FULL MOVIE leaked into shorts.json: ${s.name}`
+    );
+  }
+});
+
+test("Audio stories, podcasts, and reviews text fields contain zero raw HTML tags or entities", () => {
+  const HTML_RE = /<\/?(p|div|strong|b|em|i|span|br|a|h[1-6])[^>]*>|&(amp|lt|gt|quot|apos|nbsp|#\d+|#x[0-9a-f]+);/i;
+  const stories = readShard("audioStories");
+  for (const s of stories.shows) {
+    assert.ok(!HTML_RE.test(s.title || ""), `HTML in story show title: ${s.title}`);
+    assert.ok(!HTML_RE.test(s.description || ""), `HTML in story show desc: ${s.id}`);
+    for (const ep of s.episodes) {
+      assert.ok(!HTML_RE.test(ep.title || ""), `HTML in story ep title: ${ep.id}`);
+      assert.ok(!HTML_RE.test(ep.description || ""), `HTML in story ep desc: ${ep.id}`);
+    }
+  }
+  const podcasts = readShard("podcasts");
+  for (const s of podcasts.shows) {
+    assert.ok(!HTML_RE.test(s.description || ""), `HTML in podcast show desc: ${s.id}`);
+    for (const ep of s.episodes) {
+      assert.ok(!HTML_RE.test(ep.description || ""), `HTML in podcast ep desc: ${ep.id}`);
+    }
+  }
+  const reviews = readShard("reviews");
+  for (const r of reviews.items) {
+    assert.ok(!HTML_RE.test(r.title || ""), `HTML in review title: ${r.id}`);
+    assert.ok(!HTML_RE.test(r.summary || ""), `HTML in review summary: ${r.id}`);
+  }
+});

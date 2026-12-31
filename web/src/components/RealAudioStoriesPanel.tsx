@@ -1,8 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Headphones, Play, Sparkles } from "lucide-react";
+import { ArrowLeft, Headphones, Pause, Play, RotateCcw, RotateCw, Sparkles, Volume2 } from "lucide-react";
 import type { CatalogItem } from "../types";
 import { FlagBadge } from "./FlagBadge";
 import { SmartMediaImage } from "./SmartMediaImage";
+
+export type RealAudioLanguage =
+  | "NEPALI"
+  | "HINDI"
+  | "BENGALI"
+  | "MALAYALAM"
+  | "TAMIL"
+  | "TELUGU"
+  | "ENGLISH";
+
+export interface AudioProgressEntry {
+  posSec: number;
+  durSec: number;
+  updatedAtMs: number;
+}
 
 export interface RealAudioStoryEpisode {
   id: string;
@@ -17,7 +32,7 @@ export interface RealAudioStoryShow {
   id: string;
   title: string;
   author: string;
-  language: "NEPALI" | "HINDI" | "ENGLISH";
+  language: RealAudioLanguage;
   countryCode: string;
   genre: string;
   artworkUrl: string;
@@ -29,8 +44,26 @@ export interface RealAudioStoryShow {
 
 interface RealAudioStoriesPanelProps {
   activeAudio: CatalogItem | null;
+  isAudioPlaying?: boolean;
+  audioCurrentSec?: number;
+  audioDurationSec?: number;
+  audioProgress?: Record<string, AudioProgressEntry>;
   onPlayAudio: (item: CatalogItem) => void;
+  onPlayAudioWithQueue?: (item: CatalogItem, queue: CatalogItem[]) => void;
+  onToggleAudioPlayPause?: () => void;
+  onSeekAudioRelative?: (deltaSec: number) => void;
 }
+
+const LANGUAGE_FILTERS: Array<{ id: "ALL" | RealAudioLanguage; label: string }> = [
+  { id: "ALL", label: "All Languages" },
+  { id: "NEPALI", label: "Nepali" },
+  { id: "HINDI", label: "Hindi" },
+  { id: "BENGALI", label: "Bengali" },
+  { id: "MALAYALAM", label: "Malayalam" },
+  { id: "TAMIL", label: "Tamil" },
+  { id: "TELUGU", label: "Telugu" },
+  { id: "ENGLISH", label: "English" },
+];
 
 const GENRE_FILTERS = [
   "ALL",
@@ -42,25 +75,68 @@ const GENRE_FILTERS = [
   "Kids Bedtime",
 ] as const;
 
+const LANGUAGE_META: Record<
+  RealAudioLanguage,
+  { countryName: string; flagEmoji: string; label: string; region: "NEPAL" | "INDIA" | "GLOBAL" }
+> = {
+  NEPALI: { countryName: "Nepal", flagEmoji: "🇳🇵", label: "Nepali", region: "NEPAL" },
+  HINDI: { countryName: "India", flagEmoji: "🇮🇳", label: "Hindi", region: "INDIA" },
+  BENGALI: { countryName: "India", flagEmoji: "🇮🇳", label: "Bengali", region: "INDIA" },
+  MALAYALAM: { countryName: "India", flagEmoji: "🇮🇳", label: "Malayalam", region: "INDIA" },
+  TAMIL: { countryName: "India", flagEmoji: "🇮🇳", label: "Tamil", region: "INDIA" },
+  TELUGU: { countryName: "India", flagEmoji: "🇮🇳", label: "Telugu", region: "INDIA" },
+  ENGLISH: { countryName: "Global", flagEmoji: "🌍", label: "English", region: "GLOBAL" },
+};
+
+function cleanPlainText(raw?: string): string {
+  if (!raw) return "";
+  let out = raw;
+  for (let i = 0; i < 3; i += 1) {
+    const next = out
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+      .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    if (next === out) break;
+    out = next;
+  }
+  return out
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function formatClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  }
+  return `${m}:${String(rem).padStart(2, "0")}`;
+}
+
 function toCatalogItem(show: RealAudioStoryShow, ep: RealAudioStoryEpisode): CatalogItem {
-  const countryName =
-    show.language === "NEPALI" ? "Nepal" : show.language === "HINDI" ? "India" : "Global";
-  const flagEmoji =
-    show.language === "NEPALI" ? "🇳🇵" : show.language === "HINDI" ? "🇮🇳" : "🌍";
-  const langLabel =
-    show.language === "NEPALI" ? "Nepali" : show.language === "HINDI" ? "Hindi" : "English";
+  const meta = LANGUAGE_META[show.language] || LANGUAGE_META.ENGLISH;
   return {
     id: ep.id,
     name: `${ep.title} — ${show.title}`,
     countryCode: show.countryCode,
-    countryName,
-    flagEmoji,
+    countryName: meta.countryName,
+    flagEmoji: meta.flagEmoji,
     category: show.genre,
     streamUrl: ep.audioUrl,
     logoUrl: show.artworkUrl,
     posterUrl: show.artworkUrl,
-    language: langLabel,
-    audioLanguages: langLabel,
+    language: meta.label,
+    audioLanguages: meta.label,
     maturityRating: show.genre === "Kids Bedtime" ? "G" : "PG",
     isFeatured: false,
     sourceOrigin: show.author,
@@ -71,7 +147,7 @@ function toCatalogItem(show: RealAudioStoryShow, ep: RealAudioStoryEpisode): Cat
     qualityLabel: "REAL VOICE",
     ratingScore: 4.8,
     releaseYear: new Date(ep.publishedAtIso || Date.now()).getFullYear() || 2026,
-    genresCsv: `${show.genre},Audio Story,Real Human Voice,${langLabel}`,
+    genresCsv: `${show.genre},Audio Story,Real Human Voice,${meta.label}`,
     hasCaptions: false,
     probeSummary: "Verified HTTPS human-narrated MP3",
     reviewCount: 0,
@@ -79,16 +155,25 @@ function toCatalogItem(show: RealAudioStoryShow, ep: RealAudioStoryEpisode): Cat
     acclaimBadge: "Human Voice",
     verificationStatus: "VERIFIED",
     healthStatus: "PASS",
-    regionPillar:
-      show.language === "NEPALI" ? "NEPAL" : show.language === "HINDI" ? "INDIA" : "GLOBAL",
+    regionPillar: meta.region,
     valueScore: 86,
   };
 }
 
-export function RealAudioStoriesPanel({ activeAudio, onPlayAudio }: RealAudioStoriesPanelProps) {
+export function RealAudioStoriesPanel({
+  activeAudio,
+  isAudioPlaying = false,
+  audioCurrentSec = 0,
+  audioDurationSec = 0,
+  audioProgress = {},
+  onPlayAudio,
+  onPlayAudioWithQueue,
+  onToggleAudioPlayPause,
+  onSeekAudioRelative,
+}: RealAudioStoriesPanelProps) {
   const [shows, setShows] = useState<RealAudioStoryShow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [langFilter, setLangFilter] = useState<"ALL" | "NEPALI" | "HINDI" | "ENGLISH">("ALL");
+  const [langFilter, setLangFilter] = useState<"ALL" | RealAudioLanguage>("ALL");
   const [genreFilter, setGenreFilter] = useState<string>("ALL");
   const [selectedShowId, setSelectedShowId] = useState<string | null>(null);
 
@@ -99,7 +184,19 @@ export function RealAudioStoriesPanel({ activeAudio, onPlayAudio }: RealAudioSto
       .then((data) => {
         if (!active) return;
         if (data?.shows && Array.isArray(data.shows)) {
-          setShows(data.shows);
+          setShows(
+            data.shows.map((s: RealAudioStoryShow) => ({
+              ...s,
+              title: cleanPlainText(s.title),
+              author: cleanPlainText(s.author),
+              description: cleanPlainText(s.description),
+              episodes: (s.episodes || []).map((ep) => ({
+                ...ep,
+                title: cleanPlainText(ep.title),
+                description: cleanPlainText(ep.description),
+              })),
+            }))
+          );
         }
       })
       .catch(() => {})
@@ -111,13 +208,28 @@ export function RealAudioStoriesPanel({ activeAudio, onPlayAudio }: RealAudioSto
     };
   }, []);
 
+  const languageCounts = useMemo(() => {
+    const map: Record<string, number> = { ALL: shows.length };
+    for (const s of shows) {
+      map[s.language] = (map[s.language] || 0) + 1;
+    }
+    return map;
+  }, [shows]);
+
+  const showsForLanguage = useMemo(() => {
+    if (langFilter === "ALL") return shows;
+    return shows.filter((s) => s.language === langFilter);
+  }, [shows, langFilter]);
+
+  const availableGenres = useMemo(() => {
+    const present = new Set(showsForLanguage.map((s) => s.genre));
+    return GENRE_FILTERS.filter((g) => g === "ALL" || present.has(g));
+  }, [showsForLanguage]);
+
   const filteredShows = useMemo(() => {
-    return shows.filter((s) => {
-      if (langFilter !== "ALL" && s.language !== langFilter) return false;
-      if (genreFilter !== "ALL" && s.genre !== genreFilter) return false;
-      return true;
-    });
-  }, [shows, langFilter, genreFilter]);
+    if (genreFilter === "ALL") return showsForLanguage;
+    return showsForLanguage.filter((s) => s.genre === genreFilter);
+  }, [showsForLanguage, genreFilter]);
 
   const selectedShow = useMemo(
     () => shows.find((s) => s.id === selectedShowId) || null,
@@ -128,6 +240,82 @@ export function RealAudioStoriesPanel({ activeAudio, onPlayAudio }: RealAudioSto
     () => shows.reduce((acc, s) => acc + (s.episodes?.length || 0), 0),
     [shows]
   );
+
+  const playEpisodeFromShow = (show: RealAudioStoryShow, epIndex: number) => {
+    const ep = show.episodes[epIndex];
+    if (!ep) return;
+    const item = toCatalogItem(show, ep);
+    const remaining = show.episodes.slice(epIndex + 1).map((next) => toCatalogItem(show, next));
+    if (onPlayAudioWithQueue) {
+      onPlayAudioWithQueue(item, remaining);
+    } else {
+      onPlayAudio(item);
+    }
+  };
+
+  const nowPlayingBanner = activeAudio ? (
+    <div
+      style={{
+        background: "linear-gradient(135deg, color-mix(in srgb, var(--primary) 16%, var(--surface-elevated)), var(--surface))",
+        border: "1px solid var(--accent)",
+        borderRadius: 14,
+        padding: "12px 16px",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        gap: 12,
+        flexWrap: "wrap",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: "1 1 240px" }}>
+        <Volume2 size={18} color="var(--accent)" style={{ flexShrink: 0 }} />
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 11, fontWeight: 800, color: "var(--accent)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+            {isAudioPlaying ? "Now Playing Story" : "Paused Story"}
+          </div>
+          <div style={{ fontWeight: 700, fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {activeAudio.name}
+          </div>
+          {audioDurationSec > 0 && (
+            <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
+              {formatClock(audioCurrentSec)} / {formatClock(audioDurationSec)}
+            </div>
+          )}
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        {onSeekAudioRelative && (
+          <button
+            type="button"
+            className="pill-btn compact"
+            onClick={() => onSeekAudioRelative(-15)}
+            title="Rewind 15 seconds"
+          >
+            <RotateCcw size={13} /> 15s
+          </button>
+        )}
+        <button
+          type="button"
+          className="pill-btn primary"
+          onClick={() => onToggleAudioPlayPause?.()}
+          data-testid="story-section-pause-resume"
+        >
+          {isAudioPlaying ? <Pause size={14} /> : <Play size={14} />}
+          {isAudioPlaying ? "Pause" : "Resume"}
+        </button>
+        {onSeekAudioRelative && (
+          <button
+            type="button"
+            className="pill-btn compact"
+            onClick={() => onSeekAudioRelative(30)}
+            title="Forward 30 seconds"
+          >
+            <RotateCw size={13} /> 30s
+          </button>
+        )}
+      </div>
+    </div>
+  ) : null;
 
   if (loading) {
     return (
@@ -149,6 +337,8 @@ export function RealAudioStoriesPanel({ activeAudio, onPlayAudio }: RealAudioSto
           <ArrowLeft size={14} /> All Audio Story Shows
         </button>
 
+        {nowPlayingBanner}
+
         <div
           className="glass-panel"
           style={{
@@ -159,81 +349,176 @@ export function RealAudioStoriesPanel({ activeAudio, onPlayAudio }: RealAudioSto
             alignItems: "center",
           }}
         >
-          <div style={{ width: 120, height: 120, borderRadius: 14, overflow: "hidden", flexShrink: 0 }}>
+          <div style={{ width: 120, height: 120, borderRadius: 14, overflow: "hidden", flexShrink: 0, background: "var(--surface)" }}>
             <SmartMediaImage
               src={selectedShow.artworkUrl}
               alt={selectedShow.title}
               category={selectedShow.genre}
               aspectClass="SQUARE_1_1"
+              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
             />
           </div>
-          <div style={{ flex: 1, minWidth: 220, display: "grid", gap: 6 }}>
+          <div style={{ flex: 1, minWidth: 200, display: "grid", gap: 6 }}>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <FlagBadge
                 code={selectedShow.countryCode}
-                countryName={selectedShow.language}
+                countryName={LANGUAGE_META[selectedShow.language]?.label || selectedShow.language}
                 size={14}
               />
               <span className="badge quality">{selectedShow.genre}</span>
               <span className="badge verified">Real Human Voice</span>
             </div>
-            <h2 style={{ margin: 0, fontSize: 22 }}>{selectedShow.title}</h2>
+            <h2 style={{ margin: 0, fontSize: 22, overflowWrap: "anywhere" }}>{selectedShow.title}</h2>
             <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
               Narrated / Produced by <strong>{selectedShow.author}</strong> &bull;{" "}
-              {selectedShow.episodes.length} long episodes ready to stream
+              {selectedShow.episodes.length} episodes &bull; auto-plays next episode
             </div>
-            <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
+            <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5, overflowWrap: "anywhere" }}>
               {selectedShow.description}
             </p>
           </div>
         </div>
 
-        <div style={{ display: "grid", gap: 10 }}>
-          {selectedShow.episodes.map((ep) => {
-            const isPlaying = activeAudio?.id === ep.id;
+        <div style={{ display: "grid", gap: 10, minWidth: 0 }}>
+          {selectedShow.episodes.map((ep, epIndex) => {
+            const isLoaded = activeAudio?.id === ep.id;
+            const isActivelyPlaying = isLoaded && isAudioPlaying;
+            const prog = audioProgress[ep.id];
+            const hasResume =
+              Boolean(prog) && prog.posSec >= 10 && (prog.durSec <= 0 || prog.posSec < prog.durSec - 15);
+            const pct =
+              hasResume && prog.durSec > 0
+                ? Math.min(100, Math.round((prog.posSec / prog.durSec) * 100))
+                : 0;
             return (
               <div
                 key={ep.id}
                 style={{
-                  background: isPlaying ? "var(--surface-elevated)" : "var(--surface)",
-                  border: `1px solid ${isPlaying ? "var(--accent)" : "var(--border)"}`,
+                  background: isLoaded ? "var(--surface-elevated)" : "var(--surface)",
+                  border: `1px solid ${isLoaded ? "var(--accent)" : "var(--border)"}`,
                   borderRadius: 14,
                   padding: "14px 16px",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 14,
-                  flexWrap: "wrap",
+                  display: "grid",
+                  gap: 10,
+                  minWidth: 0,
+                  maxWidth: "100%",
+                  overflow: "hidden",
                 }}
               >
-                <div style={{ flex: 1, minWidth: 220 }}>
-                  <div style={{ fontWeight: 700, fontSize: 14.5, color: "var(--text)" }}>
-                    {ep.title}
-                  </div>
-                  <div style={{ fontSize: 12, color: "var(--accent-soft)", marginTop: 3 }}>
-                    {ep.durationLabel} &bull;{" "}
-                    {new Date(ep.publishedAtIso).toLocaleDateString()}
-                  </div>
-                  {ep.description && (
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 14,
+                    flexWrap: "wrap",
+                    minWidth: 0,
+                  }}
+                >
+                  <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 14.5, color: "var(--text)", overflowWrap: "anywhere" }}>
+                      {ep.title}
+                    </div>
                     <div
                       style={{
-                        fontSize: 12.5,
-                        color: "var(--text-muted)",
-                        marginTop: 5,
-                        lineHeight: 1.45,
+                        fontSize: 12,
+                        color: "var(--accent-soft)",
+                        marginTop: 3,
+                        display: "flex",
+                        gap: 8,
+                        alignItems: "center",
+                        flexWrap: "wrap",
                       }}
                     >
-                      {ep.description}
+                      <span>
+                        {ep.durationLabel} &bull; {new Date(ep.publishedAtIso).toLocaleDateString()}
+                      </span>
+                      {isLoaded && (
+                        <span
+                          style={{
+                            color: isActivelyPlaying ? "#22C58B" : "#F5B731",
+                            fontWeight: 800,
+                            background: isActivelyPlaying
+                              ? "rgba(34, 197, 139, 0.14)"
+                              : "rgba(245, 183, 49, 0.16)",
+                            padding: "2px 7px",
+                            borderRadius: 999,
+                            fontSize: 11,
+                          }}
+                        >
+                          {isActivelyPlaying ? "Playing Now" : "Paused"}
+                        </span>
+                      )}
+                      {hasResume && (
+                        <span
+                          style={{
+                            color: "var(--accent)",
+                            fontWeight: 700,
+                            background: "color-mix(in srgb, var(--accent) 14%, transparent)",
+                            padding: "2px 7px",
+                            borderRadius: 999,
+                            fontSize: 11,
+                          }}
+                        >
+                          Resume {formatClock(prog.posSec)}
+                          {prog.durSec > 0 ? ` (${pct}%)` : ""}
+                        </span>
+                      )}
                     </div>
-                  )}
+                    {ep.description && (
+                      <div
+                        style={{
+                          fontSize: 12.5,
+                          color: "var(--text-muted)",
+                          marginTop: 5,
+                          lineHeight: 1.45,
+                          overflowWrap: "anywhere",
+                        }}
+                      >
+                        {ep.description}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className={`pill-btn ${isLoaded || hasResume ? "primary" : ""}`}
+                    onClick={() => {
+                      if (isLoaded && onToggleAudioPlayPause) {
+                        onToggleAudioPlayPause();
+                      } else {
+                        playEpisodeFromShow(selectedShow, epIndex);
+                      }
+                    }}
+                  >
+                    {isActivelyPlaying ? <Pause size={14} /> : <Play size={14} />}{" "}
+                    {isActivelyPlaying
+                      ? "Pause"
+                      : isLoaded
+                      ? "Resume"
+                      : hasResume
+                      ? `Resume ${formatClock(prog.posSec)}`
+                      : "Listen"}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className={`pill-btn ${isPlaying ? "primary" : ""}`}
-                  onClick={() => onPlayAudio(toCatalogItem(selectedShow, ep))}
-                >
-                  <Play size={14} /> {isPlaying ? "Playing Now" : "Listen"}
-                </button>
+                {hasResume && pct > 0 && (
+                  <div
+                    style={{
+                      width: "100%",
+                      height: 4,
+                      borderRadius: 999,
+                      background: "color-mix(in srgb, var(--text-muted) 22%, transparent)",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${pct}%`,
+                        height: "100%",
+                        background: "var(--accent)",
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             );
           })}
@@ -262,71 +547,107 @@ export function RealAudioStoriesPanel({ activeAudio, onPlayAudio }: RealAudioSto
           <Headphones size={16} color="var(--accent)" />
           <span>
             <strong>{shows.length} real human-narrated story shows</strong> ({totalEpisodes} long
-            episodes — up to 2+ hours) in Nepali, Hindi &amp; English. Zero robotic TTS.
+            episodes — up to 2+ hours) with exact timestamp resume &amp; auto-next.
           </span>
         </div>
         <span className="badge verified">
-          <Sparkles size={11} /> Mystery • Horror • Sleep • Novels
+          <Sparkles size={11} /> Mystery • Horror • LibriVox • Kids
         </span>
       </div>
 
+      {nowPlayingBanner}
+
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        {(["ALL", "NEPALI", "HINDI", "ENGLISH"] as const).map((lang) => (
-          <button
-            key={lang}
-            type="button"
-            className={`pill-btn compact ${langFilter === lang ? "primary" : ""}`}
-            onClick={() => setLangFilter(lang)}
-          >
-            {lang === "ALL" ? "All Languages" : lang === "NEPALI" ? "Nepali" : lang === "HINDI" ? "Hindi" : "English"}
-          </button>
-        ))}
+        {LANGUAGE_FILTERS.map((lang) => {
+          const count = languageCounts[lang.id] ?? 0;
+          if (lang.id !== "ALL" && count === 0) return null;
+          return (
+            <button
+              key={lang.id}
+              type="button"
+              className={`pill-btn compact ${langFilter === lang.id ? "primary" : ""}`}
+              onClick={() => {
+                setLangFilter(lang.id);
+                setGenreFilter("ALL");
+              }}
+            >
+              {lang.label} ({count})
+            </button>
+          );
+        })}
         <span style={{ width: 1, height: 20, background: "var(--border)", margin: "0 2px" }} />
-        {GENRE_FILTERS.map((g) => (
-          <button
-            key={g}
-            type="button"
-            className={`pill-btn compact ${genreFilter === g ? "primary" : ""}`}
-            onClick={() => setGenreFilter(g)}
-          >
-            {g === "ALL" ? "All Moods" : g}
-          </button>
-        ))}
+        {availableGenres.map((g) => {
+          const count =
+            g === "ALL"
+              ? showsForLanguage.length
+              : showsForLanguage.filter((s) => s.genre === g).length;
+          return (
+            <button
+              key={g}
+              type="button"
+              className={`pill-btn compact ${genreFilter === g ? "primary" : ""}`}
+              onClick={() => setGenreFilter(g)}
+            >
+              {g === "ALL" ? `All Moods (${count})` : `${g} (${count})`}
+            </button>
+          );
+        })}
       </div>
 
-      <div className="media-grid square-grid">
-        {filteredShows.map((show) => (
-          <div
-            key={show.id}
-            className="media-card"
-            onClick={() => setSelectedShowId(show.id)}
-          >
-            <div className="thumb-wrap ratio-square">
-              <SmartMediaImage
-                src={show.artworkUrl}
-                alt={show.title}
-                category={show.genre}
-                aspectClass="SQUARE_1_1"
-              />
-              <div className="thumb-vignette" />
-              <span className="card-micro-badge verified">
-                {show.episodes[0]?.durationLabel || `${show.episodes.length} EP`}
-              </span>
-            </div>
-            <div className="card-body">
-              <div className="card-title">{show.title}</div>
-              <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                <FlagBadge code={show.countryCode} countryName={show.language} size={12} />
-                <span>
-                  {show.genre} &bull; {show.episodes.length} eps
+      <div className="media-grid square-grid" key={`story-grid-${langFilter}-${genreFilter}`}>
+        {filteredShows.map((show) => {
+          const inProgressCount = show.episodes.filter((ep) => {
+            const p = audioProgress[ep.id];
+            return Boolean(p) && p.posSec >= 10 && (p.durSec <= 0 || p.posSec < p.durSec - 15);
+          }).length;
+          const isActiveShow = Boolean(
+            activeAudio && show.episodes.some((ep) => ep.id === activeAudio.id)
+          );
+          return (
+            <div
+              key={`${langFilter}-${genreFilter}-${show.id}`}
+              className="media-card"
+              onClick={() => setSelectedShowId(show.id)}
+              style={{ borderColor: isActiveShow ? "var(--accent)" : undefined }}
+            >
+              <div className="thumb-wrap ratio-square">
+                <SmartMediaImage
+                  key={`${show.id}-${show.artworkUrl}`}
+                  src={show.artworkUrl}
+                  alt={show.title}
+                  category={show.genre}
+                  aspectClass="SQUARE_1_1"
+                />
+                <div className="thumb-vignette" />
+                <span className="card-micro-badge verified">
+                  {isActiveShow
+                    ? isAudioPlaying
+                      ? "Playing"
+                      : "Paused"
+                    : inProgressCount > 0
+                    ? `${inProgressCount} Resuming`
+                    : show.episodes[0]?.durationLabel || `${show.episodes.length} EP`}
                 </span>
               </div>
-              <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
-                {show.author}
+              <div className="card-body">
+                <div className="card-title">{show.title}</div>
+                <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                  <FlagBadge
+                    code={show.countryCode}
+                    countryName={LANGUAGE_META[show.language]?.label || show.language}
+                    size={12}
+                  />
+                  <span>
+                    {show.genre} &bull; {show.episodes.length} eps
+                  </span>
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
+                  {show.author}
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

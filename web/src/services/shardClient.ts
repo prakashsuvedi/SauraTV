@@ -168,13 +168,32 @@ export function sortCatalogItems(
       ? items
       : items.filter((i) => (i.regionPillar || "GLOBAL") === regionMode);
 
+  const yearTimestamp = (item: CatalogItem, fallbackYear: number): number => {
+    const pub = item.publishedAtIso ? Date.parse(item.publishedAtIso) : 0;
+    if (pub > 0 && item.releaseYear <= 0) return pub;
+    if (item.releaseYear > 0) return item.releaseYear * 31_536_000_000;
+    return pub > 0 ? pub : fallbackYear * 31_536_000_000;
+  };
+
+  if (sortMode === "TITLE_ASC") {
+    return [...filtered].sort((a, b) => a.name.localeCompare(b.name));
+  }
+  if (sortMode === "TITLE_DESC") {
+    return [...filtered].sort((a, b) => b.name.localeCompare(a.name));
+  }
+  if (sortMode === "OLDEST") {
+    return [...filtered].sort(
+      (a, b) => yearTimestamp(a, 9999) - yearTimestamp(b, 9999) || a.name.localeCompare(b.name)
+    );
+  }
+  if (sortMode === "NEWEST") {
+    return [...filtered].sort(
+      (a, b) => yearTimestamp(b, 1900) - yearTimestamp(a, 1900) || a.name.localeCompare(b.name)
+    );
+  }
+
   const scoreFn = (item: CatalogItem): number => {
     switch (sortMode) {
-      case "NEWEST": {
-        const pub = item.publishedAtIso ? Date.parse(item.publishedAtIso) : 0;
-        if (pub > 0) return pub;
-        return (item.releaseYear || 1950) * 31_536_000_000;
-      }
       case "RATING":
         return (item.ratingScore || 0) * 100 + (item.criticPositivePct || 0);
       case "POPULAR":

@@ -36,6 +36,7 @@ import {
   crawlStudioYouTubeMovies,
   crawlTvMazeRadar,
 } from "./crawlSources.js";
+import { crawlAudioStories, type AudioStoryShowSeed } from "./audioStoriesCrawler.js";
 import {
   cleanDisplayTitle,
   computeValueScore,
@@ -112,11 +113,12 @@ function isShorts(item: CatalogItem): boolean {
   }
   if (item.sourceType === "TIKTOK") return true;
   const dur = (item.durationLabel || "").toLowerCase();
+  if (/full\s+movie|full\s+feature|feature\s+film/i.test(dur)) return false;
   const isShortDur = /^([0-9]|[1-2]\d)\s*(?:s|sec|m|min)\b/.test(dur) && !dur.includes("h");
   const isMovieWord = /\b(full\s+movie|official\s+movie|feature\s+film|classic\s+cinema)\b/i.test(item.name);
   return (
     SHORTS_RE.test(`${item.name} ${item.genresCsv}`) ||
-    (item.sourceType === "YOUTUBE" && !item.seriesId && !isMovieWord && (isShortDur || /comedy|music|clip|highlights|song/i.test(item.category)))
+    (item.sourceType === "YOUTUBE" && !item.seriesId && !isMovieWord && (isShortDur || (/comedy|music|clip|highlights|song/i.test(item.category) && !/\bmovies?\b/i.test(item.genresCsv || ""))))
   );
 }
 
@@ -171,6 +173,8 @@ async function main() {
   const sourceHealth: CatalogSourceStatus[] = [];
 
   console.log("Running SauraTV automated daily crawler...");
+  const prevAudioStories = readPreviousJson<{ shows?: AudioStoryShowSeed[] }>("audioStories.json", {}).shows || [];
+
   const [
     reviewCrawl,
     ytStudioCrawl,
@@ -179,6 +183,7 @@ async function main() {
     podcastCrawl,
     iptvCrawl,
     radioCrawl,
+    audioStoryCrawl,
   ] = await Promise.all([
     crawlRealCriticReviews(),
     crawlStudioYouTubeMovies(),
@@ -187,6 +192,7 @@ async function main() {
     crawlPodcastShows(),
     crawlLiveTvExtras(),
     crawlRadioBrowserTop(),
+    crawlAudioStories(prevAudioStories),
   ]);
 
   sourceHealth.push(
@@ -196,7 +202,13 @@ async function main() {
     tvMazeCrawl.status,
     ...podcastCrawl.statuses,
     iptvCrawl.status,
-    radioCrawl.status
+    radioCrawl.status,
+    {
+      source: "AudioStories:RSS",
+      ok: audioStoryCrawl.shows.length >= 20,
+      count: audioStoryCrawl.shows.reduce((acc, s) => acc + s.episodes.length, 0),
+      note: `${audioStoryCrawl.shows.length} shows (${audioStoryCrawl.healthyCount} live, ${audioStoryCrawl.failedFeeds.length} cached/skipped)`,
+    }
   );
 
   // Resilient carry-forward if any upstream feed was temporarily unreachable during build
@@ -212,6 +224,9 @@ async function main() {
     podcastCrawl.shows.length >= 10
       ? podcastCrawl.shows
       : [...podcastCrawl.shows, ...prevPodcasts.filter((p) => !podcastCrawl.shows.some((n) => n.feedUrl === p.feedUrl))].slice(0, 44);
+
+  const finalAudioStoryShows: AudioStoryShowSeed[] =
+    audioStoryCrawl.shows.length >= 15 ? audioStoryCrawl.shows : prevAudioStories;
 
   // Merge verified local base + open edu vaults + live crawled items
   const localBase = loadVerifiedCatalog();
@@ -545,6 +560,7 @@ async function main() {
     "study.json": writeShard("study.json", { generatedAt, items: studyItems }),
     "shorts.json": writeShard("shorts.json", { generatedAt, items: shortsItems }),
     "kids.json": writeShard("kids.json", { generatedAt, items: kidsItems }),
+    "audioStories.json": writeShard("audioStories.json", { generatedAt, shows: finalAudioStoryShows }),
   };
 
   // Keep a slim legacy static-catalog.json pointing to the freshest balanced top items for Studio import fallback

@@ -378,15 +378,31 @@ export function groupSeriesShows(items: CatalogItem[]): SeriesShowGroup[] {
 
   const groups: SeriesShowGroup[] = [];
   for (const [seriesId, eps] of map.entries()) {
-    eps.sort(
-      (a, b) =>
-        (a.seasonNumber || 1) - (b.seasonNumber || 1) ||
-        (a.episodeNumber || 1) - (b.episodeNumber || 1)
-    );
+    const isClassicChrono =
+      seriesId.startsWith("arc_series_") ||
+      seriesId === "series_yt_mrbean" ||
+      eps.some((e) => /chaplin|keaton|stooges|slapstick|mr\s*bean/i.test(`${e.seriesTitle || ""} ${e.name}`));
+    if (isClassicChrono) {
+      eps.sort(
+        (a, b) =>
+          (a.releaseYear || 9999) - (b.releaseYear || 9999) ||
+          (a.name || "").localeCompare(b.name || "")
+      );
+      eps.forEach((ep, idx) => {
+        ep.episodeNumber = idx + 1;
+      });
+    } else {
+      eps.sort(
+        (a, b) =>
+          (a.seasonNumber || 1) - (b.seasonNumber || 1) ||
+          (a.episodeNumber || 1) - (b.episodeNumber || 1)
+      );
+    }
     const lead = eps.find((e) => e.posterUrl || e.logoUrl) || eps[0];
     const seasons = new Set(eps.map((e) => e.seasonNumber || 1));
     const maxScore = Math.max(...eps.map((e) => e.valueScore ?? computeValueScore(e)));
     const avgRating = eps.reduce((acc, e) => acc + (e.ratingScore || 4.3), 0) / eps.length;
+    const years = eps.map((e) => e.releaseYear || 0).filter((y) => y > 0);
     groups.push({
       seriesId,
       title: lead.seriesTitle || lead.name.replace(/\s*(?:S\d+E\d+|Ep\.?\s*\d+|Episode\s*\d+).*$/i, "").trim(),
@@ -398,7 +414,7 @@ export function groupSeriesShows(items: CatalogItem[]): SeriesShowGroup[] {
       genresCsv: lead.genresCsv || "Series",
       ratingScore: Math.round(avgRating * 10) / 10,
       valueScore: Math.round(maxScore * 10) / 10,
-      releaseYear: Math.max(...eps.map((e) => e.releaseYear || 0)),
+      releaseYear: isClassicChrono && years.length > 0 ? Math.min(...years) : Math.max(0, ...years),
       episodeCount: eps.length,
       seasonCount: Math.max(1, seasons.size),
       description: lead.description || `${eps.length} free episodes ready to binge on SauraTV.`,

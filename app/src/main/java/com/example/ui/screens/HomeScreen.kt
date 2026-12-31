@@ -72,6 +72,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -161,6 +162,10 @@ import com.example.ui.components.VyoraCastButton
 import com.example.ui.components.VyoraPillarIconStrip
 import com.example.ui.components.WatchlistPickerSheet
 import com.example.ui.components.YouTubePosterCard
+import com.example.data.model.AudioStoriesCatalogLoader
+import com.example.data.model.AudioStoryLangFilter
+import com.example.data.model.AudioStoryShowDto
+import com.example.ui.components.realAudioStoriesItems
 import com.example.ui.components.storiesHubItems
 import com.example.monetization.StreamMonetizationClassifier
 import com.example.ui.theme.LiveCrimson
@@ -201,6 +206,7 @@ fun HomeScreen(
     onLoadSportsM3uFeeds: () -> Unit = {},
     onPlayDiscoveredStream: (ChannelEntity) -> Unit = onWatchChannel,
     onResumeChannel: (ChannelEntity, Long) -> Unit = { ch, _ -> onWatchChannel(ch) },
+    onPlayAudioStoryWithQueue: (ChannelEntity, List<ChannelEntity>, Long) -> Unit = { ep, _, resumeMs -> onResumeChannel(ep, resumeMs) },
     onRemoveContinueWatching: (String) -> Unit = {},
     onSubmitRating: (streamId: String, rating: Int) -> Unit = { _, _ -> },
     onCreateWatchlist: (name: String) -> Unit = {},
@@ -232,6 +238,10 @@ fun HomeScreen(
     onOpenStudyGroups: () -> Unit = {},
     onSelectStudyGroup: (String) -> Unit = {},
     onVoteHelpfulReview: (String, String) -> Unit = { _, _ -> },
+    activeStreamId: String? = null,
+    activeStreamTitle: String? = null,
+    isAudioPlaying: Boolean = false,
+    onTogglePlayPause: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -261,6 +271,19 @@ fun HomeScreen(
     var selectedStoryAudience by rememberSaveable { mutableStateOf(StoryAudience.ALL) }
     var storyQuery by rememberSaveable { mutableStateOf("") }
     var storyFavoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var useRealAudioStories by rememberSaveable { mutableStateOf(true) }
+    var realAudioShows by remember { mutableStateOf<List<AudioStoryShowDto>>(emptyList()) }
+    var realAudioLang by rememberSaveable { mutableStateOf(AudioStoryLangFilter.ALL) }
+    var realAudioMood by rememberSaveable { mutableStateOf("ALL") }
+    var selectedRealAudioShowId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            AudioStoriesCatalogLoader.loadFromAssets(context)
+        }
+        if (local.isNotEmpty()) realAudioShows = local
+        val fresh = AudioStoriesCatalogLoader.fetchLatestOrCached(context)
+        if (fresh.isNotEmpty()) realAudioShows = fresh
+    }
     var selectedHomeLiveLang by rememberSaveable { mutableStateOf("ALL") }
     var activeStory by remember { mutableStateOf<StoryEntry?>(null) }
     var autoStartStoryAudio by remember { mutableStateOf(false) }
@@ -3044,41 +3067,97 @@ fun HomeScreen(
                     }
 
                     HomeSection.STORIES -> {
-                        storiesHubItems(
-                            columns = columns,
-                            adaptiveGridCols = adaptiveGridCols,
-                            allStories = StoryCatalog.allStories,
-                            selectedLanguage = selectedStoryLanguage,
-                            onSelectLanguage = { selectedStoryLanguage = it },
-                            selectedAudience = selectedStoryAudience,
-                            onSelectAudience = { selectedStoryAudience = it },
-                            storyQuery = storyQuery,
-                            onStoryQueryChange = { storyQuery = it },
-                            favoritesOnly = storyFavoritesOnly,
-                            onToggleFavoritesOnly = { storyFavoritesOnly = !storyFavoritesOnly },
-                            favoriteStoryIds = state.preferences.favoriteStoryIds,
-                            onToggleFavoriteStory = onToggleFavoriteStory,
-                            onOpenStory = { story, autoAudio ->
-                                autoStartStoryAudio = autoAudio
-                                activeStory = story
-                            },
-                            liveYouTubeStoryItems = liveYouTubeStories,
-                            onPlayYouTubeStory = { storyChannel ->
-                                val ytId = com.example.player.StreamUrlUtils.extractYouTubeVideoId(storyChannel.streamUrl)
-                                if (ytId != null) {
-                                    onWatchChannel(storyChannel)
-                                } else {
-                                    runCatching {
-                                        val intent = android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(storyChannel.streamUrl)
-                                        )
-                                        context.startActivity(intent)
+                        item(span = { GridItemSpan(columns) }, key = "stories_mode_switcher") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = useRealAudioStories,
+                                    onClick = { useRealAudioStories = true },
+                                    label = { Text("🎧 Real Human Audio (${realAudioShows.size})") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    modifier = Modifier.testTag("stories_mode_real_audio_chip")
+                                )
+                                FilterChip(
+                                    selected = !useRealAudioStories,
+                                    onClick = { useRealAudioStories = false },
+                                    label = { Text("📖 Written Tales (${StoryCatalog.allStories.size})") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onSecondary
+                                    ),
+                                    modifier = Modifier.testTag("stories_mode_written_chip")
+                                )
+                            }
+                        }
+
+                        if (useRealAudioStories) {
+                            realAudioStoriesItems(
+                                columns = columns,
+                                adaptiveGridCols = adaptiveGridCols,
+                                shows = realAudioShows,
+                                selectedLanguage = realAudioLang,
+                                onSelectLanguage = {
+                                    realAudioLang = it
+                                    realAudioMood = "ALL"
+                                },
+                                selectedMood = realAudioMood,
+                                onSelectMood = { realAudioMood = it },
+                                selectedShowId = selectedRealAudioShowId,
+                                onSelectShowId = { selectedRealAudioShowId = it },
+                                continueWatching = state.continueWatching,
+                                onPlayEpisodeWithQueue = onPlayAudioStoryWithQueue,
+                                activeStreamId = activeStreamId,
+                                activeStreamTitle = activeStreamTitle,
+                                isAudioPlaying = isAudioPlaying,
+                                onTogglePlayPause = onTogglePlayPause
+                            )
+                        } else {
+                            storiesHubItems(
+                                columns = columns,
+                                adaptiveGridCols = adaptiveGridCols,
+                                allStories = StoryCatalog.allStories,
+                                selectedLanguage = selectedStoryLanguage,
+                                onSelectLanguage = {
+                                    selectedStoryLanguage = it
+                                    selectedStoryAudience = StoryAudience.ALL
+                                },
+                                selectedAudience = selectedStoryAudience,
+                                onSelectAudience = { selectedStoryAudience = it },
+                                storyQuery = storyQuery,
+                                onStoryQueryChange = { storyQuery = it },
+                                favoritesOnly = storyFavoritesOnly,
+                                onToggleFavoritesOnly = { storyFavoritesOnly = !storyFavoritesOnly },
+                                favoriteStoryIds = state.preferences.favoriteStoryIds,
+                                onToggleFavoriteStory = onToggleFavoriteStory,
+                                onOpenStory = { story, autoAudio ->
+                                    autoStartStoryAudio = autoAudio
+                                    activeStory = story
+                                },
+                                liveYouTubeStoryItems = liveYouTubeStories,
+                                onPlayYouTubeStory = { storyChannel ->
+                                    val ytId = com.example.player.StreamUrlUtils.extractYouTubeVideoId(storyChannel.streamUrl)
+                                    if (ytId != null) {
+                                        onWatchChannel(storyChannel)
+                                    } else {
+                                        runCatching {
+                                            val intent = android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(storyChannel.streamUrl)
+                                            )
+                                            context.startActivity(intent)
+                                        }
                                     }
-                                }
-                            },
-                            onStartNightWindDown = onStartNightWindDown
-                        )
+                                },
+                                onStartNightWindDown = onStartNightWindDown
+                            )
+                        }
                     }
 
                     HomeSection.FRONT_PAGE -> Unit

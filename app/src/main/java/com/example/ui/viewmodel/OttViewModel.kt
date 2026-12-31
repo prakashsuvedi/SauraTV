@@ -140,7 +140,10 @@ enum class CatalogSortOption(val label: String) {
     MODERN_HITS_FIRST("Modern Hits"),
     CLASSIC_FIRST("Classic Vault"),
     BEST_QUALITY("Best Quality"),
-    NEWEST("Newest")
+    NEWEST("Newest → Oldest"),
+    OLDEST("Oldest → Newest"),
+    TITLE_ASC("A → Z"),
+    TITLE_DESC("Z → A")
 }
 
 enum class SearchScopeTab(val label: String) {
@@ -1225,6 +1228,12 @@ class OttViewModel(
                     compareByDescending<ChannelWithPrograms> { it.channel.releaseYear }
                         .thenByDescending { scoreOf(it) }
                 )
+                CatalogSortOption.OLDEST -> list.sortedWith(
+                    compareBy<ChannelWithPrograms> { if (it.channel.releaseYear > 0) it.channel.releaseYear else Int.MAX_VALUE }
+                        .thenBy { it.channel.name.lowercase() }
+                )
+                CatalogSortOption.TITLE_ASC -> list.sortedBy { it.channel.name.lowercase() }
+                CatalogSortOption.TITLE_DESC -> list.sortedByDescending { it.channel.name.lowercase() }
                 CatalogSortOption.FEATURED -> list.sortedWith(
                     compareByDescending<ChannelWithPrograms> { it.channel.isFeatured }
                         .thenByDescending { scoreOf(it) }
@@ -1611,7 +1620,15 @@ class OttViewModel(
                 sleepTimerPresetMinutesFlow.value = null
                 playerManager.pausePlayback()
                 sleepTimerPausedNoticeFlow.value = true
+            } else {
+                advanceAudioStoryQueue(endedChannel)
             }
+        }
+        playerManager.onSkipToNext = {
+            playerManager.state.value.activeChannel?.let { advanceAudioStoryQueue(it) }
+        }
+        playerManager.onSkipToPrevious = {
+            rewindAudioStoryQueue()
         }
         playerManager.startNetworkMonitoring()
         viewModelScope.launch {
@@ -2508,6 +2525,37 @@ class OttViewModel(
             startChannelPlayback(channel, targetResumeMs)
             onAllowed(channel.id)
         }
+    }
+
+    private val audioStoryQueue = mutableListOf<ChannelEntity>()
+    private val audioStoryHistory = mutableListOf<ChannelEntity>()
+
+    fun playAudioStoryWithQueue(
+        episode: ChannelEntity,
+        remainingEpisodes: List<ChannelEntity>,
+        resumePositionMs: Long,
+        onAllowed: (String) -> Unit
+    ) {
+        audioStoryQueue.clear()
+        audioStoryQueue.addAll(remainingEpisodes)
+        requestPlayChannel(episode, onAllowed, resumePositionMs = resumePositionMs)
+    }
+
+    private fun advanceAudioStoryQueue(current: ChannelEntity) {
+        val next = if (audioStoryQueue.isNotEmpty()) audioStoryQueue.removeAt(0) else return
+        audioStoryHistory.add(current)
+        if (audioStoryHistory.size > 20) audioStoryHistory.removeAt(0)
+        val resumeMs = resumePositionFor(next.id)
+        startChannelPlayback(next, resumeMs)
+    }
+
+    private fun rewindAudioStoryQueue() {
+        val prev = if (audioStoryHistory.isNotEmpty()) audioStoryHistory.removeAt(audioStoryHistory.lastIndex) else return
+        playerManager.state.value.activeChannel?.let { cur ->
+            audioStoryQueue.add(0, cur)
+        }
+        val resumeMs = resumePositionFor(prev.id)
+        startChannelPlayback(prev, resumeMs)
     }
 
     fun proceedWithVodPreRoll(activity: Activity) {

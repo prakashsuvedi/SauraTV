@@ -104,7 +104,14 @@ export interface CatalogItem {
 }
 
 export type RegionPillar = "NEPAL" | "INDIA" | "WEST" | "GLOBAL";
-export type SortMode = "VALUE_DESC" | "NEWEST" | "RATING" | "POPULAR";
+export type SortMode =
+  | "VALUE_DESC"
+  | "NEWEST"
+  | "OLDEST"
+  | "RATING"
+  | "POPULAR"
+  | "TITLE_ASC"
+  | "TITLE_DESC";
 export type RegionFilterMode = "BALANCED_QUOTA" | RegionPillar;
 
 export interface CriticReviewFeedItem {

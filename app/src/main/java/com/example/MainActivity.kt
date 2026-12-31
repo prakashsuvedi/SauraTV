@@ -504,6 +504,13 @@ private fun VyoraAppShell(
                                 onResumeChannel = { channel, posMs ->
                                     viewModel.requestPlayChannel(channel, openChannelPlayer, resumePositionMs = posMs)
                                 },
+                                onPlayAudioStoryWithQueue = { episode, remaining, resumeMs ->
+                                    viewModel.playAudioStoryWithQueue(episode, remaining, resumeMs, openChannelPlayer)
+                                },
+                                activeStreamId = playbackState.activeChannel?.id,
+                                activeStreamTitle = playbackState.activeChannel?.name,
+                                isAudioPlaying = playbackState.isPlaying,
+                                onTogglePlayPause = { viewModel.togglePlayPause() },
                                 onRemoveContinueWatching = { viewModel.removeWatchHistoryItem(it) },
                                 onSubmitRating = { streamId, stars -> viewModel.submitUserRating(streamId, stars) },
                                 onCreateWatchlist = { name -> viewModel.createWatchlist(name) },

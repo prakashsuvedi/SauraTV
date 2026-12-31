@@ -20,6 +20,7 @@ import {
   Newspaper,
   PanelLeftClose,
   PanelLeftOpen,
+  Pause,
   Play,
   Plus,
   Radio,
@@ -28,6 +29,8 @@ import {
   Search,
   Settings as SettingsIcon,
   Share2,
+  Shuffle,
+  SkipBack,
   SkipForward,
   Sliders,
   Star,
@@ -38,6 +41,8 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import type { AudioProgressEntry } from "./components/RealAudioStoriesPanel";
+import { ComedyVaultView } from "./components/ComedyVaultView";
 import { FlagBadge } from "./components/FlagBadge";
 import { GlobalCommandModal } from "./components/GlobalCommandModal";
 import { SeriesDrawerModal } from "./components/SeriesDrawerModal";
@@ -50,6 +55,7 @@ import {
   buildCategoryLabel,
   isAudioContent,
   isCinemaMovieContent,
+  isComedyContent,
   isKidsContent,
   isKidsSeriesShow,
   isLiveTvContent,
@@ -184,7 +190,18 @@ const STORAGE_KEYS = {
   lastVisit: "sauratv_last_visit_ms",
   quickVotes: "sauratv_quick_votes",
   studyRooms: "sauratv_guest_study_rooms",
+  audioProgress: "sauratv_audio_progress",
 };
+
+function formatAudioClock(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return "0:00";
+  const s = Math.floor(sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  return `${m}:${String(rem).padStart(2, "0")}`;
+}
 
 const DEFAULT_PROFILE: ViewerProfile = {
   id: "prof_main",
@@ -357,6 +374,13 @@ export function App() {
   const [activePlayerItem, setActivePlayerItem] = useState<CatalogItem | null>(null);
   const [activeAudioItem, setActiveAudioItem] = useState<CatalogItem | null>(null);
   const [audioQueue, setAudioQueue] = useState<CatalogItem[]>([]);
+  const [audioHistory, setAudioHistory] = useState<CatalogItem[]>([]);
+  const [audioProgress, setAudioProgress] = useState<Record<string, AudioProgressEntry>>(() =>
+    readStorage<Record<string, AudioProgressEntry>>(STORAGE_KEYS.audioProgress, {})
+  );
+  const [audioCurrentSec, setAudioCurrentSec] = useState(0);
+  const [audioDurationSec, setAudioDurationSec] = useState(0);
+  const [audioIsPlaying, setAudioIsPlaying] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [heroIndex, setHeroIndex] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -364,6 +388,8 @@ export function App() {
   const [newWatchlistName, setNewWatchlistName] = useState("");
 
   const miniAudioRef = useRef<HTMLAudioElement | null>(null);
+  const lastAudioSaveMsRef = useRef<number>(0);
+  const pendingAudioResumeIdRef = useRef<string | null>(null);
   const mergedForUidRef = useRef<string | null>(null);
   const deepLinkAppliedRef = useRef(false);
   const loadedShardsRef = useRef<Set<string>>(new Set());
@@ -815,6 +841,26 @@ export function App() {
     }
   }, [watchlists, currentUser]);
 
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.audioProgress, JSON.stringify(audioProgress));
+  }, [audioProgress]);
+
+  // Merge cloud-synced PODCAST watchHistory timestamps (e.g., from SauraTV Android) into audioProgress
+  const effectiveAudioProgress = useMemo(() => {
+    const merged: Record<string, AudioProgressEntry> = { ...audioProgress };
+    for (const [id, entry] of Object.entries(watchHistory)) {
+      if (entry.sourceType !== "PODCAST" || entry.completed) continue;
+      const cloudPosSec = entry.positionMs / 1000;
+      const cloudDurSec = entry.durationMs / 1000;
+      if (cloudPosSec < 10) continue;
+      const existing = merged[id];
+      if (!existing || entry.watchedAtMs > existing.updatedAtMs) {
+        merged[id] = { posSec: cloudPosSec, durSec: cloudDurSec, updatedAtMs: entry.watchedAtMs };
+      }
+    }
+    return merged;
+  }, [audioProgress, watchHistory]);
+
   // Derived filtered catalog (excludes quarantined broken streams from viewer surfaces)
   const visibleCatalog = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1142,18 +1188,77 @@ export function App() {
     [allCatalog, quarantinedIds, showToast]
   );
 
-  const handlePlayAudio = useCallback((item: CatalogItem) => {
-    setActiveAudioItem(item);
-    if (miniAudioRef.current) {
-      const isDirectAudio = /\.(mp3|m4a|aac|ogg|wav)(\?|$)/i.test(item.streamUrl);
-      miniAudioRef.current.src =
-        !isDirectAudio && isBackendProxyLikelyAvailable()
-          ? apiUrl(`/api/proxy/stream?url=${encodeURIComponent(item.streamUrl)}`)
-          : item.streamUrl;
-      miniAudioRef.current.playbackRate = playbackRate;
-      miniAudioRef.current.play().catch(() => {});
-    }
-  }, [playbackRate]);
+  const persistAudioProgress = useCallback(
+    (item: CatalogItem, posSec: number, durSec: number, completed = false) => {
+      if (item.sourceType !== "PODCAST") return;
+      const now = Date.now();
+      setAudioProgress((prev) => {
+        const next = { ...prev };
+        if (completed) {
+          delete next[item.id];
+        } else if (posSec >= 5) {
+          next[item.id] = { posSec, durSec: Number.isFinite(durSec) ? durSec : 0, updatedAtMs: now };
+        }
+        return next;
+      });
+      if (durSec > 0 && (posSec >= 10 || completed)) {
+        const entry: WatchHistoryEntry = {
+          streamId: item.id,
+          title: item.name,
+          sourceType: "PODCAST",
+          thumbnailUrl: item.logoUrl || item.posterUrl || "",
+          category: item.category,
+          durationLabel: item.durationLabel || formatAudioClock(durSec),
+          positionMs: Math.round(posSec * 1000),
+          durationMs: Math.round(durSec * 1000),
+          completed,
+          watchedAtMs: now,
+        };
+        setWatchHistory((prev) => ({ ...prev, [item.id]: entry }));
+        if (currentUser) {
+          void saveWatchHistoryCloud(currentUser.uid, entry).catch(() => {});
+        }
+      }
+    },
+    [currentUser]
+  );
+
+  const handlePlayAudio = useCallback(
+    (item: CatalogItem, pushHistory = true) => {
+      if (activeAudioItem && activeAudioItem.id !== item.id && miniAudioRef.current) {
+        const el = miniAudioRef.current;
+        if (el.currentTime >= 5) {
+          persistAudioProgress(activeAudioItem, el.currentTime, el.duration || 0, false);
+        }
+        if (pushHistory) {
+          setAudioHistory((prev) => [...prev.slice(-19), activeAudioItem]);
+        }
+      }
+      pendingAudioResumeIdRef.current = item.sourceType === "PODCAST" ? item.id : null;
+      setActiveAudioItem(item);
+      setAudioCurrentSec(0);
+      setAudioDurationSec(0);
+      lastAudioSaveMsRef.current = Date.now();
+      if (miniAudioRef.current) {
+        const isDirectAudio = /\.(mp3|m4a|aac|ogg|wav)(\?|$)/i.test(item.streamUrl);
+        miniAudioRef.current.src =
+          !isDirectAudio && isBackendProxyLikelyAvailable()
+            ? apiUrl(`/api/proxy/stream?url=${encodeURIComponent(item.streamUrl)}`)
+            : item.streamUrl;
+        miniAudioRef.current.playbackRate = playbackRate;
+        miniAudioRef.current.play().catch(() => {});
+      }
+    },
+    [activeAudioItem, persistAudioProgress, playbackRate]
+  );
+
+  const handlePlayAudioWithQueue = useCallback(
+    (item: CatalogItem, queue: CatalogItem[]) => {
+      setAudioQueue(queue);
+      handlePlayAudio(item, true);
+    },
+    [handlePlayAudio]
+  );
 
   const toAudioCatalogItem = (show: PodcastShow, ep: PodcastEpisode): CatalogItem => ({
     id: ep.id,
@@ -1209,10 +1314,23 @@ export function App() {
     setAudioQueue((prev) => {
       if (prev.length === 0) return prev;
       const [next, ...rest] = prev;
-      handlePlayAudio(next);
+      showToast(`Up next: ${next.name.split(" — ")[0].slice(0, 38)}`);
+      handlePlayAudio(next, true);
       return rest;
     });
-  }, [handlePlayAudio]);
+  }, [handlePlayAudio, showToast]);
+
+  const handlePrevAudio = useCallback(() => {
+    setAudioHistory((prev) => {
+      if (prev.length === 0) return prev;
+      const previous = prev[prev.length - 1];
+      if (activeAudioItem) {
+        setAudioQueue((q) => [activeAudioItem, ...q]);
+      }
+      handlePlayAudio(previous, false);
+      return prev.slice(0, -1);
+    });
+  }, [activeAudioItem, handlePlayAudio]);
 
   const handleRefreshLiveRadio = useCallback(async () => {
     setLiveRadioRefreshing(true);
@@ -2277,7 +2395,10 @@ export function App() {
                   <option value="VALUE_DESC">Value Score</option>
                   <option value="RATING">Top Rated</option>
                   <option value="POPULAR">Most Popular</option>
-                  <option value="NEWEST">Newest</option>
+                  <option value="NEWEST">Newest → Oldest</option>
+                  <option value="OLDEST">Oldest → Newest</option>
+                  <option value="TITLE_ASC">Title A → Z</option>
+                  <option value="TITLE_DESC">Title Z → A</option>
                 </select>
               </div>
             </div>
@@ -2402,10 +2523,29 @@ export function App() {
                   onChange={(e) => setSortMode(e.target.value as SortMode)}
                 >
                   <option value="VALUE_DESC">Value Score</option>
-                  <option value="NEWEST">Newest</option>
+                  <option value="NEWEST">Newest → Oldest</option>
+                  <option value="OLDEST">Oldest → Newest</option>
+                  <option value="TITLE_ASC">Title A → Z</option>
+                  <option value="TITLE_DESC">Title Z → A</option>
                   <option value="RATING">Top Rated</option>
                   <option value="POPULAR">Most Popular</option>
                 </select>
+                {cinemaItems.length > 0 && (
+                  <button
+                    type="button"
+                    className="pill-btn compact"
+                    title="Play a random movie from current view"
+                    onClick={() => {
+                      const pick = cinemaItems[Math.floor(Math.random() * cinemaItems.length)];
+                      if (pick) {
+                        setActivePlayerItem(pick);
+                        showToast(`Surprise pick: ${pick.name.slice(0, 42)}`);
+                      }
+                    }}
+                  >
+                    <Shuffle size={13} /> Surprise Me
+                  </button>
+                )}
                 {(["ALL", "2020s", "2010s", "CLASSIC"] as const).map((era) => (
                   <button
                     key={era}
@@ -2425,6 +2565,7 @@ export function App() {
                   [
                     ["ALL", "All Cinema"],
                     ["MOVIES", "Movies"],
+                    ["COMEDY", "Comedy Vault"],
                     ["SOUTH_DUB", "South Hindi Dub"],
                     ["SERIES", "Series"],
                     ["PAK_DRAMA", "Pakistani Drama"],
@@ -2496,7 +2637,18 @@ export function App() {
               </div>
             )}
 
-            {(cinemaSubTab === "SERIES" || cinemaSubTab === "PAK_DRAMA" || cinemaSubTab === "K_DRAMA") && seriesShows.length > 0 ? (
+            {cinemaSubTab === "COMEDY" ? (
+              <ComedyVaultView
+                comedyMovies={allPlayableCinemaMovies.filter((m) => isComedyContent(m))}
+                seriesShows={seriesShows}
+                onPlayItem={setActivePlayerItem}
+                onOpenSeries={setSelectedSeriesShow}
+                onSurpriseMe={(pick) => {
+                  setActivePlayerItem(pick);
+                  showToast(`Comedy pick: ${pick.name.slice(0, 42)}`);
+                }}
+              />
+            ) : (cinemaSubTab === "SERIES" || cinemaSubTab === "PAK_DRAMA" || cinemaSubTab === "K_DRAMA") && seriesShows.length > 0 ? (
               <div className="media-grid wide-grid">
                 {seriesShows
                   .filter((s) => {
@@ -2776,7 +2928,24 @@ export function App() {
               podcastShows={podcastShows}
               followedIds={followedIds}
               activeAudio={activeAudioItem}
+              isAudioPlaying={audioIsPlaying}
+              audioCurrentSec={audioCurrentSec}
+              audioDurationSec={audioDurationSec}
+              audioProgress={effectiveAudioProgress}
               onPlayAudio={handlePlayAudio}
+              onPlayAudioWithQueue={handlePlayAudioWithQueue}
+              onToggleAudioPlayPause={() => {
+                const el = miniAudioRef.current;
+                if (!el) return;
+                if (el.paused) el.play().catch(() => {});
+                else el.pause();
+              }}
+              onSeekAudioRelative={(deltaSec) => {
+                const el = miniAudioRef.current;
+                if (!el) return;
+                const dur = Number.isFinite(el.duration) ? el.duration : Infinity;
+                el.currentTime = Math.max(0, Math.min(dur, (el.currentTime || 0) + deltaSec));
+              }}
               onOpenWatchPlayer={setActivePlayerItem}
               onToggleFollow={handleToggleFollow}
               onPlayPodcastEpisode={handlePlayPodcastEpisode}
@@ -3120,75 +3289,183 @@ export function App() {
         })}
       </nav>
 
-      {/* Persistent Sticky Radio / Podcast Mini-Player with Queue & Speed */}
-      <audio ref={miniAudioRef} onEnded={handleSkipQueue} />
+      {/* Persistent Sticky Radio / Podcast Mini-Player with Exact Resume, Scrubber, Queue & Speed */}
+      <audio
+        ref={miniAudioRef}
+        onPlay={() => setAudioIsPlaying(true)}
+        onPause={() => {
+          setAudioIsPlaying(false);
+          if (activeAudioItem && miniAudioRef.current) {
+            persistAudioProgress(
+              activeAudioItem,
+              miniAudioRef.current.currentTime,
+              miniAudioRef.current.duration || 0,
+              false
+            );
+          }
+        }}
+        onLoadedMetadata={(e) => {
+          const el = e.currentTarget;
+          const dur = Number.isFinite(el.duration) ? el.duration : 0;
+          setAudioDurationSec(dur);
+          if (activeAudioItem && pendingAudioResumeIdRef.current === activeAudioItem.id) {
+            pendingAudioResumeIdRef.current = null;
+            const saved = effectiveAudioProgress[activeAudioItem.id];
+            if (saved && saved.posSec >= 10 && (dur <= 0 || saved.posSec < dur - 15)) {
+              el.currentTime = saved.posSec;
+              setAudioCurrentSec(saved.posSec);
+              showToast(`Resumed at ${formatAudioClock(saved.posSec)}`);
+            }
+          }
+        }}
+        onTimeUpdate={(e) => {
+          const el = e.currentTarget;
+          const cur = el.currentTime || 0;
+          const dur = Number.isFinite(el.duration) ? el.duration : 0;
+          setAudioCurrentSec(cur);
+          if (dur > 0) setAudioDurationSec(dur);
+          const now = Date.now();
+          if (activeAudioItem && now - lastAudioSaveMsRef.current >= 5000) {
+            lastAudioSaveMsRef.current = now;
+            persistAudioProgress(activeAudioItem, cur, dur, false);
+          }
+        }}
+        onSeeked={(e) => {
+          const el = e.currentTarget;
+          if (activeAudioItem) {
+            persistAudioProgress(activeAudioItem, el.currentTime || 0, el.duration || 0, false);
+          }
+        }}
+        onEnded={(e) => {
+          const el = e.currentTarget;
+          setAudioIsPlaying(false);
+          if (activeAudioItem) {
+            persistAudioProgress(activeAudioItem, el.duration || el.currentTime || 0, el.duration || 0, true);
+          }
+          handleSkipQueue();
+        }}
+      />
       {activeAudioItem && (
-        <div className="mini-player-bar">
-          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: 1 }}>
-            <Volume2 size={18} color="#05CBFD" />
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 700, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {activeAudioItem.name}
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                {activeAudioItem.sourceType} • {activeAudioItem.language}
-                {audioQueue.length > 0 ? ` • ${audioQueue.length} queued` : ""}
+        <div className="mini-player-bar" style={{ flexDirection: "column", alignItems: "stretch", gap: 6, paddingTop: 8 }}>
+          {activeAudioItem.sourceType === "PODCAST" && audioDurationSec > 0 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: 10.5, color: "var(--text-muted)", fontVariantNumeric: "tabular-nums", minWidth: 38 }}>
+                {formatAudioClock(audioCurrentSec)}
+              </span>
+              <input
+                type="range"
+                aria-label="Audio playback progress"
+                min={0}
+                max={Math.max(1, Math.floor(audioDurationSec))}
+                value={Math.min(Math.floor(audioCurrentSec), Math.max(1, Math.floor(audioDurationSec)))}
+                onChange={(e) => {
+                  const target = Number(e.target.value);
+                  setAudioCurrentSec(target);
+                  if (miniAudioRef.current) {
+                    miniAudioRef.current.currentTime = target;
+                  }
+                }}
+                style={{ flex: 1, accentColor: "var(--accent)", height: 4, cursor: "pointer" }}
+              />
+              <span style={{ fontSize: 10.5, color: "var(--text-muted)", fontVariantNumeric: "tabular-nums", minWidth: 38, textAlign: "right" }}>
+                {formatAudioClock(audioDurationSec)}
+              </span>
+            </div>
+          )}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, width: "100%" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: 1 }}>
+              <Volume2 size={18} color="var(--accent)" />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {activeAudioItem.name}
+                </div>
+                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                  {activeAudioItem.sourceType} • {activeAudioItem.language}
+                  {audioQueue.length > 0 ? ` • ${audioQueue.length} up next` : ""}
+                </div>
               </div>
             </div>
-          </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            <button
-              type="button"
-              className="audio-speed-btn"
-              title="Back 15s"
-              onClick={() => {
-                if (miniAudioRef.current) {
-                  miniAudioRef.current.currentTime = Math.max(0, miniAudioRef.current.currentTime - 15);
-                }
-              }}
-            >
-              <RotateCcw size={12} />
-            </button>
-            <button
-              type="button"
-              className="audio-speed-btn"
-              title="Forward 30s"
-              onClick={() => {
-                if (miniAudioRef.current) {
-                  miniAudioRef.current.currentTime += 30;
-                }
-              }}
-            >
-              <RotateCw size={12} />
-            </button>
-            <button
-              type="button"
-              className="audio-speed-btn"
-              title="Cycle playback speed"
-              onClick={() => {
-                const speeds = [1, 1.25, 1.5, 2];
-                const idx = speeds.indexOf(playbackRate);
-                setPlaybackRate(speeds[(idx + 1) % speeds.length]);
-              }}
-            >
-              {playbackRate}x
-            </button>
-            {audioQueue.length > 0 && (
-              <button type="button" className="audio-speed-btn" onClick={handleSkipQueue} title="Next in queue">
-                <SkipForward size={12} />
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              {audioHistory.length > 0 && (
+                <button type="button" className="audio-speed-btn" onClick={handlePrevAudio} title="Previous episode">
+                  <SkipBack size={12} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="audio-speed-btn"
+                title={audioIsPlaying ? "Pause" : "Play"}
+                onClick={() => {
+                  const el = miniAudioRef.current;
+                  if (!el) return;
+                  if (el.paused) el.play().catch(() => {});
+                  else el.pause();
+                }}
+              >
+                {audioIsPlaying ? <Pause size={12} /> : <Play size={12} />}
               </button>
-            )}
-            <button
-              type="button"
-              className="pill-btn compact"
-              aria-label="Stop Audio"
-              onClick={() => {
-                miniAudioRef.current?.pause();
-                setActiveAudioItem(null);
-              }}
-            >
-              <X size={14} />
-            </button>
+              <button
+                type="button"
+                className="audio-speed-btn"
+                title="Back 15s"
+                onClick={() => {
+                  if (miniAudioRef.current) {
+                    miniAudioRef.current.currentTime = Math.max(0, miniAudioRef.current.currentTime - 15);
+                  }
+                }}
+              >
+                <RotateCcw size={12} />
+              </button>
+              <button
+                type="button"
+                className="audio-speed-btn"
+                title="Forward 30s"
+                onClick={() => {
+                  if (miniAudioRef.current) {
+                    miniAudioRef.current.currentTime += 30;
+                  }
+                }}
+              >
+                <RotateCw size={12} />
+              </button>
+              <button
+                type="button"
+                className="audio-speed-btn"
+                title="Cycle playback speed"
+                onClick={() => {
+                  const speeds = [1, 1.25, 1.5, 2];
+                  const idx = speeds.indexOf(playbackRate);
+                  setPlaybackRate(speeds[(idx + 1) % speeds.length]);
+                }}
+              >
+                {playbackRate}x
+              </button>
+              {audioQueue.length > 0 && (
+                <button type="button" className="audio-speed-btn" onClick={handleSkipQueue} title="Next episode">
+                  <SkipForward size={12} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="pill-btn compact"
+                aria-label="Stop Audio"
+                onClick={() => {
+                  if (miniAudioRef.current) {
+                    persistAudioProgress(
+                      activeAudioItem,
+                      miniAudioRef.current.currentTime,
+                      miniAudioRef.current.duration || 0,
+                      false
+                    );
+                    miniAudioRef.current.pause();
+                  }
+                  setActiveAudioItem(null);
+                  setAudioIsPlaying(false);
+                }}
+              >
+                <X size={14} />
+              </button>
+            </div>
           </div>
         </div>
       )}

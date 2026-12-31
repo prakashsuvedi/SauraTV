@@ -6,8 +6,10 @@ import android.content.ServiceConnection
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.TrafficStats
 import android.net.Uri
 import android.os.IBinder
+import android.os.Process
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -21,13 +23,22 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import com.example.data.model.ChannelEntity
 import com.example.data.model.ContentSourceType
 import com.example.data.network.LyngsatStreamFallbackResolver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.net.UnknownHostException
 import java.util.Locale
 
@@ -73,7 +84,9 @@ data class PlaybackUiState(
     val usingBackupStream: Boolean = false,
     val playbackSpeed: Float = 1.0f,
     val audioOnlyMode: Boolean = false,
-    val dataSaverEnabled: Boolean = false
+    val dataSaverEnabled: Boolean = false,
+    val measuredBytesPerSec: Long = 0L,
+    val streamBandwidthBps: Long = 0L
 )
 
 @OptIn(UnstableApi::class)
@@ -84,11 +97,17 @@ class PlayerControllerManager(context: Context) {
         appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private var isServiceBound = false
     private var isBindingInProgress = false
+    private var boundPlaybackService: PlaybackService.LocalBinder? = null
 
     private val playbackServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: android.content.ComponentName?, service: IBinder?) {
             isBindingInProgress = false
             val binder = service as? PlaybackService.LocalBinder
+            boundPlaybackService = binder
+            binder?.setSkipCallbacks(
+                onNext = { onSkipToNext?.invoke() },
+                onPrevious = { onSkipToPrevious?.invoke() }
+            )
             val boundPlayer = binder?.getPlayer()
             if (boundPlayer != null) {
                 attachActivePlayer(boundPlayer)
@@ -100,6 +119,8 @@ class PlayerControllerManager(context: Context) {
         override fun onServiceDisconnected(name: android.content.ComponentName?) {
             isServiceBound = false
             isBindingInProgress = false
+            boundPlaybackService?.setSkipCallbacks(null, null)
+            boundPlaybackService = null
             _state.value.player?.removeListener(playerListener)
             _state.update { it.copy(player = null) }
         }
@@ -115,9 +136,26 @@ class PlayerControllerManager(context: Context) {
     private var retriedRefreshForChannelId: String? = null
     private var currentLoadedStreamUrl: String? = null
     private val triedStreamUrlsForChannel = LinkedHashSet<String>()
+    private val telemetryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var speedSamplerJob: Job? = null
+
+    private val analyticsListener = object : AnalyticsListener {
+        override fun onBandwidthEstimate(
+            eventTime: AnalyticsListener.EventTime,
+            totalLoadTimeMs: Int,
+            totalBytesLoaded: Long,
+            bitrateEstimate: Long
+        ) {
+            if (bitrateEstimate > 0L) {
+                _state.update { it.copy(streamBandwidthBps = bitrateEstimate) }
+            }
+        }
+    }
 
     var onStreamHostUnreachable: ((ChannelEntity) -> Unit)? = null
     var onMediaEnded: ((ChannelEntity) -> Unit)? = null
+    var onSkipToNext: (() -> Unit)? = null
+    var onSkipToPrevious: (() -> Unit)? = null
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -322,8 +360,39 @@ class PlayerControllerManager(context: Context) {
         }
     }
 
+    private fun startSpeedTelemetrySampler() {
+        if (speedSamplerJob?.isActive == true) return
+        speedSamplerJob = telemetryScope.launch {
+            val uid = Process.myUid()
+            var lastRx = TrafficStats.getUidRxBytes(uid)
+            var lastTs = System.currentTimeMillis()
+            while (isActive) {
+                delay(1000L)
+                val nowTs = System.currentTimeMillis()
+                val nowRx = TrafficStats.getUidRxBytes(uid)
+                if (_state.value.activeChannel != null &&
+                    lastRx != TrafficStats.UNSUPPORTED.toLong() &&
+                    nowRx != TrafficStats.UNSUPPORTED.toLong() &&
+                    nowRx >= lastRx
+                ) {
+                    val dtSec = ((nowTs - lastTs).coerceAtLeast(250L)) / 1000.0
+                    val instantBps = ((nowRx - lastRx) / dtSec).toLong().coerceAtLeast(0L)
+                    _state.update { cur ->
+                        val prev = cur.measuredBytesPerSec
+                        val smoothed = if (prev > 0L) ((prev * 0.4) + (instantBps * 0.6)).toLong() else instantBps
+                        cur.copy(measuredBytesPerSec = smoothed)
+                    }
+                }
+                lastRx = nowRx
+                lastTs = nowTs
+            }
+        }
+    }
+
     private fun attachActivePlayer(player: Player) {
         player.addListener(playerListener)
+        (player as? ExoPlayer)?.addAnalyticsListener(analyticsListener)
+        startSpeedTelemetrySampler()
         val isRemote = player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE
         _state.update {
             it.copy(
@@ -342,18 +411,23 @@ class PlayerControllerManager(context: Context) {
         }
     }
 
-    private fun buildDirectFallbackExoPlayer(): androidx.media3.exoplayer.ExoPlayer {
+    private fun buildDirectFallbackExoPlayer(): ExoPlayer {
         fallbackExoPlayer?.let { return it }
         return SharedExoPlayerFactory.buildPlayer(appContext, isShorts = false)
             .also { fallbackExoPlayer = it }
     }
 
     fun disconnect() {
+        speedSamplerJob?.cancel()
+        speedSamplerJob = null
         if (isNetworkMonitoring) {
             runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
             isNetworkMonitoring = false
         }
+        (_state.value.player as? ExoPlayer)?.removeAnalyticsListener(analyticsListener)
         _state.value.player?.removeListener(playerListener)
+        boundPlaybackService?.setSkipCallbacks(null, null)
+        boundPlaybackService = null
         if (isServiceBound) {
             runCatching { appContext.unbindService(playbackServiceConnection) }
             isServiceBound = false
@@ -361,7 +435,7 @@ class PlayerControllerManager(context: Context) {
         isBindingInProgress = false
         fallbackExoPlayer?.release()
         fallbackExoPlayer = null
-        _state.update { it.copy(player = null) }
+        _state.update { it.copy(player = null, measuredBytesPerSec = 0L, streamBandwidthBps = 0L) }
     }
 
     fun playChannel(
@@ -403,6 +477,7 @@ class PlayerControllerManager(context: Context) {
             _state.value.player?.stop()
             _state.value.player?.clearMediaItems()
             currentLoadedStreamUrl = channel.streamUrl
+            startSpeedTelemetrySampler()
             _state.update {
                 it.copy(
                     activeChannel = channel,
@@ -413,7 +488,9 @@ class PlayerControllerManager(context: Context) {
                     audioTracks = emptyList(),
                     subtitleTracks = emptyList(),
                     errorMessage = null,
-                    usingBackupStream = false
+                    usingBackupStream = false,
+                    measuredBytesPerSec = 0L,
+                    streamBandwidthBps = 0L
                 )
             }
             return
