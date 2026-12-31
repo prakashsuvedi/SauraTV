@@ -330,6 +330,7 @@ export function UnifiedPlayer({
               src={buildYouTubeEmbedUrl(ytId)}
               style={{ width: "100%", height: "100%", border: 0 }}
               allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+              referrerPolicy="strict-origin-when-cross-origin"
               allowFullScreen
             />
           ) : engine === "tiktok" && ttId ? (
@@ -337,6 +338,7 @@ export function UnifiedPlayer({
               title={item.name}
               src={buildTikTokEmbedUrl(ttId)}
               style={{ width: "100%", height: "100%", border: 0 }}
+              referrerPolicy="strict-origin-when-cross-origin"
               allow="autoplay; encrypted-media"
               allowFullScreen
             />

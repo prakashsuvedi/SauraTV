@@ -3974,7 +3974,7 @@ fun LegalAndContentPolicyDialog(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "We respect intellectual property rights. Rights holders may report any link for immediate removal or attribution update at legal@sauratv.app, or unpublish/remove links immediately in Studio.",
+                    text = "We respect intellectual property rights. Rights holders may report any link for removal or attribution update within 48 hours at prakashsuvedi@gmail.com, or unpublish/remove links immediately in Studio.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -3984,7 +3984,7 @@ fun LegalAndContentPolicyDialog(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Watch history, story bookmarks, custom watchlists, and parental PIN settings stay local on your device, with optional Google Sign-In cloud sync via Firebase. SauraTV never sells personal data. Signed-in users can permanently delete their account and cloud data anytime from Settings.",
+                    text = "Watch history, story bookmarks, custom watchlists, and parental PIN settings stay local on your device, with optional Google Sign-In cloud sync via Firebase. SauraTV never sells personal data. Signed-in users can permanently delete their account and cloud data anytime from Settings. Full policy: https://prakashsuvedi.github.io/SauraTV/privacy.html",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

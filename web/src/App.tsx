@@ -1412,7 +1412,9 @@ export function App() {
             { id: "LIVE_TV", label: "Live TV", icon: Tv },
             { id: "GUIDE", label: "Live Guide", icon: Calendar },
             { id: "CINEMA", label: "Cinema & Series", icon: Film },
-            { id: "SHORTS", label: "Reels", icon: Flame },
+            ...(shortsItems.length >= 12
+              ? [{ id: "SHORTS" as NavTab, label: "Reels", icon: Flame }]
+              : []),
           ],
         },
         {
@@ -1443,7 +1445,7 @@ export function App() {
 
   const flatNavItems = useMemo(
     () => navGroups.flatMap((g) => g.items),
-    [kidsModeLocked]
+    [kidsModeLocked, shortsItems.length]
   );
 
   const activePlayerNextEpisode = useMemo(() => {
@@ -3012,10 +3014,82 @@ export function App() {
                     : "Configured — click Sign in at top-right to sync with your Android device."
                   : "Running in Guest Mode. Populate VITE_FIREBASE_API_KEY and VITE_FIREBASE_APP_ID in .env to enable Google Sign-In cloud sync."}
               </div>
+
+              <div style={{ borderTop: "1px solid var(--border)", paddingTop: 16, display: "grid", gap: 10 }}>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>Privacy, Legal, DMCA &amp; Data Control</div>
+                <div style={{ fontSize: 12.5, color: "var(--text-muted)", lineHeight: 1.55 }}>
+                  SauraTV indexes only official, publicly available YouTube embeds, public-domain Archive.org cinema,
+                  free-to-air broadcasts, Radio Browser stations, public podcast RSS, and press headlines. Zero pirated
+                  video files are hosted on SauraTV servers. Verified copyright/removal requests are processed within
+                  48 hours.
+                </div>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <a
+                    href="./privacy.html"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="pill-btn compact"
+                    style={{ textDecoration: "none" }}
+                  >
+                    Privacy Policy &amp; Terms
+                  </a>
+                  <a
+                    href="mailto:prakashsuvedi@gmail.com?subject=SauraTV%20DMCA%20%2F%20Removal%20Request"
+                    className="pill-btn compact"
+                    style={{ textDecoration: "none" }}
+                  >
+                    DMCA / Takedown Email
+                  </a>
+                  <button
+                    type="button"
+                    className="pill-btn compact"
+                    onClick={() => {
+                      if (!window.confirm("Clear all locally saved SauraTV history, watchlists, profiles, and theme settings on this browser?")) {
+                        return;
+                      }
+                      Object.values(STORAGE_KEYS).forEach((k) => localStorage.removeItem(k));
+                      showToast("Local browser data cleared. Reloading...");
+                      window.setTimeout(() => window.location.reload(), 600);
+                    }}
+                  >
+                    Clear Local App Data
+                  </button>
+                </div>
+              </div>
               </div>
             </div>
           </div>
         )}
+
+        <footer
+          style={{
+            marginTop: 32,
+            padding: "18px 24px 28px",
+            borderTop: "1px solid var(--border)",
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 12,
+            fontSize: 12,
+            color: "var(--text-muted)",
+          }}
+        >
+          <span>
+            <strong style={{ color: "var(--text)" }}>SauraTV</strong> &bull; Free regional &amp; global hub indexing official public broadcasts, embeds, podcasts &amp; RSS feeds.
+          </span>
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+            <a href="./privacy.html" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", textDecoration: "none" }}>
+              Privacy &amp; Terms
+            </a>
+            <a href="mailto:prakashsuvedi@gmail.com?subject=SauraTV%20DMCA%20%2F%20Removal%20Request" style={{ color: "var(--accent)", textDecoration: "none" }}>
+              DMCA / Removal
+            </a>
+            <a href="./privacy.html#delete" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", textDecoration: "none" }}>
+              Delete Data
+            </a>
+          </div>
+        </footer>
       </main>
 
       {/* Mobile Bottom Nav */}

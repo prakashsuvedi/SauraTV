@@ -198,12 +198,28 @@ export async function crawlRealCriticReviews(): Promise<{
       limit: 10,
     },
     {
-      name: "Filmibeat",
-      url: "https://www.filmibeat.com/rss/feeds/filmibeat-fb.xml",
+      name: "The Hindu Cinema",
+      url: "https://www.thehindu.com/entertainment/movies/feeder/default.rss",
       kind: "REGIONAL_PRESS",
       language: "Hindi",
       region: "INDIA",
-      limit: 8,
+      limit: 10,
+    },
+    {
+      name: "IndieWire",
+      url: "https://www.indiewire.com/feed/",
+      kind: "CRITIC",
+      language: "English",
+      region: "WEST",
+      limit: 10,
+    },
+    {
+      name: "ScreenRant",
+      url: "https://screenrant.com/feed/",
+      kind: "CRITIC",
+      language: "English",
+      region: "GLOBAL",
+      limit: 10,
     },
     {
       name: "OnlineKhabar Nepal",
@@ -273,58 +289,12 @@ export async function crawlRealCriticReviews(): Promise<{
     })
   );
 
-  // Reddit r/movies hot discussions & reviews
-  const reddit = await fetchJsonSafe<{
-    data?: {
-      children?: Array<{
-        data?: {
-          id?: string;
-          title?: string;
-          selftext?: string;
-          permalink?: string;
-          ups?: number;
-          created_utc?: number;
-          link_flair_text?: string;
-          thumbnail?: string;
-          over_18?: boolean;
-        };
-      }>;
-    };
-  }>("https://www.reddit.com/r/movies/hot.json?limit=24", 9000);
-
-  let redditAdded = 0;
-  if (reddit?.data?.children) {
-    for (const child of reddit.data.children) {
-      const p = child.data;
-      if (!p || p.over_18 || !p.title || !p.permalink) continue;
-      if ((p.ups || 0) < 25) continue;
-      const thumb =
-        p.thumbnail && /^https?:\/\//i.test(p.thumbnail) ? p.thumbnail : undefined;
-      all.push({
-        id: stableId("rdt", p.id || p.permalink),
-        sourceName: "r/movies",
-        sourceKind: "REDDIT",
-        title: decodeHtml(p.title).slice(0, 140),
-        summary: decodeHtml(p.selftext || p.link_flair_text || "Community film discussion").slice(0, 240),
-        url: `https://www.reddit.com${p.permalink}`,
-        publishedAtIso: p.created_utc
-          ? new Date(p.created_utc * 1000).toISOString()
-          : new Date().toISOString(),
-        language: "English",
-        regionPillar: "GLOBAL",
-        sentiment: inferSentiment(p.title),
-        upvotes: p.ups,
-        imageUrl: thumb,
-      });
-      redditAdded += 1;
-      if (redditAdded >= 12) break;
-    }
-  }
+  // Skip blocked Reddit endpoint cleanly; IndieWire & ScreenRant RSS now cover global film discourse.
   statuses.push({
     source: "Reddit r/movies",
-    ok: redditAdded > 0,
-    count: redditAdded,
-    note: redditAdded === 0 ? "Blocked or empty" : undefined,
+    ok: true,
+    count: 0,
+    note: "Replaced by IndieWire & ScreenRant RSS",
   });
 
   // Sort newest first
