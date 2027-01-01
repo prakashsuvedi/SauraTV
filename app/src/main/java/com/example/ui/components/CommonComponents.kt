@@ -128,6 +128,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1263,109 +1264,16 @@ fun HeroCarouselSection(
         }
     }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("hero_carousel_billboard")
     ) {
-        if (!personalGreetingHeadline.isNullOrBlank()) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .testTag("hero_personal_greeting_banner"),
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 2.dp,
-                shadowElevation = 4.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.72f))
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = personalGreetingHeadline,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (!weeklyThemeBadge.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
-                            ) {
-                                Text(
-                                    text = weeklyThemeBadge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                    }
-                    val captionText = personalGreetingSubtitle?.takeIf { it.isNotBlank() } ?: weeklyThemeSubtitle
-                    if (!captionText.isNullOrBlank()) {
-                        Text(
-                            text = captionText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        } else if (!weeklyThemeBadge.isNullOrBlank()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .testTag("weekly_hero_theme_header"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
-                ) {
-                    Text(
-                        text = weeklyThemeBadge,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-                if (!weeklyThemeSubtitle.isNullOrBlank()) {
-                    Text(
-                        text = weeklyThemeSubtitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
+        val bgColor = MaterialTheme.colorScheme.background
         HorizontalPager(
             state = pagerState,
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            pageSpacing = 12.dp,
+            contentPadding = PaddingValues(0.dp),
+            pageSpacing = 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("hero_carousel_pager")
@@ -1376,172 +1284,241 @@ fun HeroCarouselSection(
             val fallbackRes = genreBackdropRes(ch)
             val ctaLabel = when {
                 isRestricted -> "Unlock"
-                ch.isSeriesEpisode -> "Watch Episode"
-                ch.contentType == ContentSourceType.VOD -> "Watch Movie"
-                else -> "Watch Now"
+                ch.isSeriesEpisode -> "Play Episode"
+                ch.contentType == ContentSourceType.VOD -> "Play Movie"
+                else -> "Play Now"
             }
 
-            Card(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 244.dp, max = 274.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .heightIn(min = 384.dp, max = 432.dp)
                     .clickable { onDetailsClick(ch) }
-                    .testTag("hero_slide_${ch.id}"),
-                shape = RoundedCornerShape(24.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
-                border = BorderStroke(
-                    1.25.dp,
-                    Brush.linearGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
-                        )
-                    )
-                )
+                    .testTag("hero_slide_${ch.id}")
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    ChannelMediaArtwork(
-                        logoUrl = ch.logoUrl,
-                        streamUrl = ch.streamUrl,
-                        fallbackRes = fallbackRes,
-                        contentDescription = ch.name,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0x1F050814),
-                                        Color(0x78050814),
-                                        Color(0xF5050814)
-                                    )
-                                )
+                ChannelMediaArtwork(
+                    logoUrl = ch.logoUrl,
+                    streamUrl = ch.streamUrl,
+                    fallbackRes = fallbackRes,
+                    contentDescription = ch.name,
+                    modifier = Modifier.fillMaxSize()
+                )
+                // Theatrical multi-stop vignette melting cleanly into obsidian background
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = 0.62f),
+                                0.24f to Color.Transparent,
+                                0.50f to bgColor.copy(alpha = 0.30f),
+                                0.78f to bgColor.copy(alpha = 0.86f),
+                                1.0f to bgColor
                             )
-                    )
+                        )
+                )
 
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // Integrated minimal top eyebrow (no clunky box above the billboard!)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (ch.hasCriticalAcclaim) {
-                                AcclaimBadgePill(
-                                    imdbRating = ch.imdbRating,
-                                    rottenTomatoesScore = ch.rottenTomatoesScore,
-                                    acclaimBadge = ch.acclaimBadge
+                        Column(modifier = Modifier.weight(1f)) {
+                            val eyebrow = personalGreetingHeadline?.takeIf { it.isNotBlank() }
+                                ?: weeklyThemeBadge?.takeIf { it.isNotBlank() }
+                                ?: "Featured Tonight"
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(LiveCrimson)
                                 )
-                            } else {
-                                StarRatingPill(rating = ch.formattedRating)
+                                Text(
+                                    text = eyebrow.uppercase(Locale.US),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        letterSpacing = 1.2.sp
+                                    ),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = PureWhite.copy(alpha = 0.92f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (!weeklyThemeBadge.isNullOrBlank() && !personalGreetingHeadline.isNullOrBlank()) {
+                                Text(
+                                    text = weeklyThemeBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PureWhite.copy(alpha = 0.68f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (ch.hasCriticalAcclaim) {
+                            AcclaimBadgePill(
+                                imdbRating = ch.imdbRating,
+                                rottenTomatoesScore = ch.rottenTomatoesScore,
+                                acclaimBadge = ch.acclaimBadge
+                            )
+                        } else {
+                            StarRatingPill(rating = ch.formattedRating)
+                        }
+                    }
+
+                    // Bottom centered/left theatrical title block + Netflix white Play button
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                        modifier = Modifier.padding(bottom = if (items.size > 1) 14.dp else 0.dp)
+                    ) {
+                        Text(
+                            text = ch.name,
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontSize = 29.sp,
+                                lineHeight = 33.sp,
+                                letterSpacing = (-0.5).sp
+                            ),
+                            fontWeight = FontWeight.Black,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val matchScore = (if (ch.imdbRating > 0f) (ch.imdbRating * 10 + 12).toInt() else 92).coerceIn(78, 99)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "$matchScore% Match",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = VerifiedEmerald
+                            )
+                            val subline = buildList {
+                                if (ch.releaseYear > 0) add(ch.releaseYear.toString())
+                                add(ch.category)
+                                if (ch.language.isNotBlank()) add(ch.language)
+                            }.joinToString(" • ")
+                            Text(
+                                text = subline,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.80f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (ch.qualityLabel.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color.Transparent,
+                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.36f))
+                                ) {
+                                    Text(
+                                        text = ch.qualityLabel.take(6),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.9f),
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
                             }
                             if (isRestricted) {
                                 Icon(
                                     imageVector = Icons.Default.Lock,
                                     contentDescription = "Parental locked",
                                     tint = WarningAmber,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = ch.name,
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = PureWhite,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val subline = buildList {
-                                add(ch.category)
-                                if (ch.releaseYear > 0) add(ch.releaseYear.toString())
-                                if (ch.language.isNotBlank()) add(ch.language)
-                                if (ch.qualityLabel.isNotBlank()) add(ch.qualityLabel)
-                            }.joinToString(" • ")
-                            Text(
-                                text = subline,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = PureWhite.copy(alpha = 0.84f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = { onWatchClick(ch) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("hero_watch_button"),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.onBackground,
+                                    contentColor = MaterialTheme.colorScheme.background
+                                ),
+                                shape = RoundedCornerShape(8.dp)
                             ) {
-                                Button(
-                                    onClick = { onWatchClick(ch) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("hero_watch_button"),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = PureWhite,
-                                        contentColor = MidnightNavy
-                                    ),
-                                    shape = RoundedCornerShape(14.dp)
+                                Icon(
+                                    imageVector = if (isRestricted) Icons.Default.Lock else Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = ctaLabel,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
+                            }
+                            Surface(
+                                onClick = { onFavoriteClick(ch) },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("hero_favorite_button"),
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (isRestricted) Icons.Default.Lock else Icons.Default.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(19.dp)
+                                        imageVector = if (ch.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                        contentDescription = "Save to My List",
+                                        tint = if (ch.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = ctaLabel,
+                                        text = if (ch.isFavorite) "Saved" else "List",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 1
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                Surface(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable { onFavoriteClick(ch) }
-                                        .testTag("hero_favorite_button"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color.White.copy(alpha = 0.16f),
-                                    border = BorderStroke(0.75.dp, PureWhite.copy(alpha = 0.28f))
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (ch.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                            contentDescription = "Save to My List",
-                                            tint = if (ch.isFavorite) MaterialTheme.colorScheme.primary else PureWhite,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable { onDetailsClick(ch) }
-                                        .testTag("hero_details_button"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color.White.copy(alpha = 0.16f),
-                                    border = BorderStroke(0.75.dp, PureWhite.copy(alpha = 0.28f))
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.Info,
-                                            contentDescription = "Details",
-                                            tint = PureWhite,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
+                            }
+                            Surface(
+                                onClick = { onDetailsClick(ch) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("hero_details_button"),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Info,
+                                        contentDescription = "Details",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                             }
                         }
@@ -1552,26 +1529,28 @@ fun HeroCarouselSection(
 
         if (items.size > 1) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 repeat(items.size) { index ->
                     val selected = pagerState.currentPage == index
                     val dotWidth by animateDpAsState(
-                        targetValue = if (selected) 22.dp else 6.dp,
+                        targetValue = if (selected) 22.dp else 5.dp,
                         animationSpec = tween(durationMillis = 220),
                         label = "heroDotWidth"
                     )
                     val dotColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                        targetValue = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.34f),
                         animationSpec = tween(durationMillis = 220),
                         label = "heroDotColor"
                     )
                     Box(
                         modifier = Modifier
                             .padding(horizontal = 3.dp)
-                            .height(5.dp)
+                            .height(4.dp)
                             .width(dotWidth)
                             .clip(CircleShape)
                             .background(dotColor)
@@ -2104,24 +2083,22 @@ fun VodPosterCard(
     val ch = item.channel
     val yearSuffix = if (ch.releaseYear > 0) " • ${ch.releaseYear}" else ""
     val primaryGenre = ch.displayGenres.firstOrNull { !it.equals("Movies", true) } ?: ch.category
-    Card(
+    Column(
         modifier = modifier
-            .width(146.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .width(136.dp)
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .testTag("vod_card_${ch.id}"),
-        shape = RoundedCornerShape(18.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 5.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.68f))
+            .testTag("vod_card_${ch.id}")
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(2f / 3f)
-                    .background(MidnightNavy)
-            ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.12f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 ChannelMediaArtwork(
                     logoUrl = ch.logoUrl,
                     streamUrl = ch.streamUrl,
@@ -2184,25 +2161,25 @@ fun VodPosterCard(
                     )
                 }
             }
-            Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = ch.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "$primaryGenre$yearSuffix",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+        }
+        Column(
+            modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = ch.name,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "$primaryGenre$yearSuffix",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

@@ -145,6 +145,7 @@ import com.example.ui.components.HomeReleaseRadarCarousel
 import com.example.ui.components.HomeReviewsPreviewRail
 import com.example.ui.components.HomeStudyAndCoursesRail
 import com.example.ui.components.HomeThrillerSeriesRail
+import com.example.ui.components.HomeTop10RankedRail
 import com.example.ui.components.HomeTopRatedTrendingCarousel
 import com.example.ui.components.LiveSportsGridCard
 import com.example.ui.components.LiveSportsProgramCard
@@ -884,23 +885,35 @@ fun HomeScreen(
                     }
                 }
 
-                // 2. Daily Streak + Instant Play Concierge + Quick Habit Bar
+                // 2. Netflix-style Top 10 Ranked Rail immediately beneath Hero Billboard
+                val top10Source = state.topRatedTrendingBalanced
+                    .ifEmpty { state.recentPositiveMovies }
+                    .ifEmpty { state.topLatestContent }
+                    .ifEmpty { vodRailItems }
+                if (top10Source.size >= 3 && selectedViewerType != ViewerExperienceType.AUDIO_PODCASTS) {
+                    item(
+                        key = "home_top10_ranked_item",
+                        span = { GridItemSpan(columns) },
+                        contentType = "carousel"
+                    ) {
+                        HomeTop10RankedRail(
+                            items = top10Source,
+                            onCardClick = { previewChannelId = it.channel.id },
+                            onSeeAllClick = { openExplorer("Top 10 on SauraTV Today", top10Source, null) }
+                        )
+                    }
+                }
+
+                // 3. Compact Quick Hub, Daily Streak & Collapsible Mood Concierge
                 item(
                     key = "home_daily_streak_concierge_item",
                     span = { GridItemSpan(columns) },
                     contentType = "streak_concierge"
                 ) {
                     val resumeEntry = state.continueWatching.firstOrNull()
+                    val npLiveCount = state.liveTvCountryCounts["np"] ?: state.liveTvCountryCounts["NP"] ?: 0
+                    val inLiveCount = state.liveTvCountryCounts["in"] ?: state.liveTvCountryCounts["IN"] ?: 0
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        HomeDailyStreakConciergeCard(
-                            habitStats = state.habitStats,
-                            resumeTitle = resumeEntry?.title,
-                            onInstantPlayClick = onInstantPlay,
-                            onOpenStudyGroups = onOpenStudyGroups,
-                            onOpenReviewsHub = onOpenReviewsHub
-                        )
-                        val npLiveCount = state.liveTvCountryCounts["np"] ?: state.liveTvCountryCounts["NP"] ?: 0
-                        val inLiveCount = state.liveTvCountryCounts["in"] ?: state.liveTvCountryCounts["IN"] ?: 0
                         HomeDailyHabitQuickBar(
                             nepaliLiveCount = npLiveCount,
                             indiaLiveCount = inLiveCount,
@@ -908,6 +921,13 @@ fun HomeScreen(
                             onNightStoriesClick = { onSelectHomeSection(HomeSection.STORIES) },
                             onKidsCornerClick = onEnterKidsCorner,
                             onSportsNewsClick = onOpenSportsAndNews
+                        )
+                        HomeDailyStreakConciergeCard(
+                            habitStats = state.habitStats,
+                            resumeTitle = resumeEntry?.title,
+                            onInstantPlayClick = onInstantPlay,
+                            onOpenStudyGroups = onOpenStudyGroups,
+                            onOpenReviewsHub = onOpenReviewsHub
                         )
                         AiMoodPickerSection(
                             aiMoodState = aiMoodState,

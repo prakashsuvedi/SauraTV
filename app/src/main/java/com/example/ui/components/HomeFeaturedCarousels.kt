@@ -56,6 +56,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import com.example.ui.theme.VerifiedEmerald
@@ -208,6 +210,109 @@ internal fun FeaturedCarouselHeader(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
+        }
+    }
+}
+
+@Composable
+fun HomeTop10RankedRail(
+    items: List<ChannelWithPrograms>,
+    onCardClick: (ChannelWithPrograms) -> Unit,
+    onSeeAllClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val top10 = remember(items) { items.take(10) }
+    if (top10.isEmpty()) return
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("home_top10_ranked_section"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        FeaturedCarouselHeader(
+            title = "Top 10 on SauraTV Today",
+            subtitle = "Highest-rated free movies & series right now",
+            actionLabel = "All",
+            onActionClick = onSeeAllClick,
+            actionTag = "see_all_top10_ranked"
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(
+                items = top10.mapIndexed { idx, entry -> (idx + 1) to entry },
+                key = { (rank, entry) -> "top10_${rank}_${entry.channel.id}" }
+            ) { (rank, item) ->
+                val ch = item.channel
+                Box(
+                    modifier = Modifier
+                        .width(178.dp)
+                        .height(176.dp)
+                        .clickable { onCardClick(item) }
+                        .testTag("top10_card_${ch.id}")
+                ) {
+                    // Giant Netflix-style outlined numeral behind poster edge
+                    Text(
+                        text = rank.toString(),
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = if (rank >= 10) 98.sp else 126.sp,
+                            lineHeight = 110.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (-6).sp,
+                            drawStyle = Stroke(width = 5f)
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
+                        maxLines = 1,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = if (rank >= 10) 0.dp else 4.dp, bottom = 0.dp)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.14f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .width(114.dp)
+                            .aspectRatio(2f / 3f)
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            ChannelMediaArtwork(
+                                logoUrl = ch.logoUrl,
+                                streamUrl = ch.streamUrl,
+                                fallbackRes = genreBackdropRes(ch),
+                                contentDescription = "$rank. ${ch.name}",
+                                aspectClass = MediaAspectClass.POSTER_2_3,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, Color(0xBD06070A))
+                                        )
+                                    )
+                            )
+                            val score = if (ch.imdbRating > 0f) {
+                                String.format(Locale.US, "%.1f", ch.imdbRating)
+                            } else ch.formattedRating
+                            Text(
+                                text = "★ $score",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = FontWeight.ExtraBold,
+                                color = VerifiedEmerald,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(horizontal = 7.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -380,13 +485,13 @@ fun HomeThrillerSeriesRail(
                 val lead = group.episodes.firstOrNull()?.channel
                 Card(
                     modifier = Modifier
-                        .width(152.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .width(142.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { onSelectSeries(group) }
                         .testTag("home_thriller_series_card_${group.seriesId}"),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.36f))
+                    shape = RoundedCornerShape(10.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.12f))
                 ) {
                     Column {
                         Box(

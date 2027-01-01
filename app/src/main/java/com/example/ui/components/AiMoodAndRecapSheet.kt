@@ -65,19 +65,19 @@ fun AiMoodPickerSection(
 ) {
     var customInput by rememberSaveable { mutableStateOf("") }
     var selectedPreset by rememberSaveable { mutableStateOf<String?>(null) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .testTag("ai_mood_picker_section"),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
-        shadowElevation = 2.dp
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -87,37 +87,50 @@ fun AiMoodPickerSection(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Column {
-                        Text(
-                            text = "AI Mood Concierge",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                    Text(
+                        text = "Mood Concierge",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = { expanded = !expanded },
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = if (expanded) "Collapse mood prompt" else "Custom mood prompt",
+                            modifier = Modifier.size(16.dp)
                         )
+                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "Pick a mood or describe what fits right now",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = if (expanded) "Hide" else "Prompt",
+                            style = MaterialTheme.typography.labelSmall
                         )
                     }
-                }
-                if (aiMoodState !is AiMoodUiState.Idle) {
-                    IconButton(
-                        onClick = {
-                            selectedPreset = null
-                            onClearMoodPlaylist()
-                        },
-                        modifier = Modifier.testTag("mood_clear_btn")
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear mood picks")
+                    if (aiMoodState !is AiMoodUiState.Idle) {
+                        IconButton(
+                            onClick = {
+                                selectedPreset = null
+                                expanded = false
+                                onClearMoodPlaylist()
+                            },
+                            modifier = Modifier.testTag("mood_clear_btn")
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear mood picks", modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }
@@ -134,6 +147,7 @@ fun AiMoodPickerSection(
                         onClick = {
                             selectedPreset = label
                             customInput = label
+                            expanded = true
                             onGenerateMoodPlaylist(prompt)
                         },
                         label = { Text(label) },
@@ -142,31 +156,33 @@ fun AiMoodPickerSection(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = customInput,
-                    onValueChange = { customInput = it },
-                    placeholder = { Text("e.g. 20m comedy or calm Nepali story…") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = {
-                        selectedPreset = null
-                        onGenerateMoodPlaylist(customInput)
-                    },
-                    enabled = customInput.isNotBlank() && aiMoodState !is AiMoodUiState.Loading,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("mood_match_submit_btn")
+            androidx.compose.animation.AnimatedVisibility(visible = expanded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Match")
+                    OutlinedTextField(
+                        value = customInput,
+                        onValueChange = { customInput = it },
+                        placeholder = { Text("e.g. 20m comedy or calm Nepali story…") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            selectedPreset = null
+                            onGenerateMoodPlaylist(customInput)
+                        },
+                        enabled = customInput.isNotBlank() && aiMoodState !is AiMoodUiState.Loading,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("mood_match_submit_btn")
+                    ) {
+                        Text("Match")
+                    }
                 }
             }
 

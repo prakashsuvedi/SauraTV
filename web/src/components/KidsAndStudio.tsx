@@ -96,7 +96,7 @@ export function KidsCornerView({
   return (
     <div className="page-container">
       <div
-        className="hero-banner"
+        className="hero-banner contained"
         style={{
           minHeight: 220,
           gridTemplateColumns: "1fr auto",

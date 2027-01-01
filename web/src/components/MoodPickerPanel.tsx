@@ -22,10 +22,12 @@ export function MoodPickerPanel({ catalog, onPlayItem, onSaveItem }: MoodPickerP
   const [selectedPreset, setSelectedPreset] = useState<string>("");
   const [customMood, setCustomMood] = useState("");
   const [loading, setLoading] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [result, setResult] = useState<MoodPlaylistResponse | null>(null);
 
   const runMood = async (promptText: string, presetId = "") => {
     setSelectedPreset(presetId);
+    setExpanded(true);
     setLoading(true);
     try {
       const next = await curateMoodPlaylist(promptText, catalog);
@@ -37,33 +39,73 @@ export function MoodPickerPanel({ catalog, onPlayItem, onSaveItem }: MoodPickerP
 
   return (
     <section
-      className="glass-panel"
-      style={{
-        padding: "14px 16px",
-        borderRadius: 16,
-        marginBottom: 18,
-        display: "grid",
-        gap: 12,
-      }}
+      className="concierge-ribbon"
+      style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}
       aria-label="AI Mood Picker"
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Sparkles size={16} color="var(--accent)" />
-          <div>
-            <div style={{ fontWeight: 750, fontSize: 14 }}>Mood Concierge</div>
-            <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-              Pick a mood or describe what fits your moment — instant playable queue
-            </div>
-          </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: 12.5,
+              fontWeight: 800,
+              color: "var(--text)",
+              marginRight: 4,
+            }}
+          >
+            <Sparkles size={14} color="var(--accent)" />
+            Mood Concierge
+          </span>
+          {PRESET_MOODS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`pill-btn compact ${selectedPreset === m.id ? "primary" : ""}`}
+              onClick={() => {
+                setCustomMood(m.label);
+                void runMood(m.prompt, m.id);
+              }}
+            >
+              {m.label}
+            </button>
+          ))}
         </div>
 
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <button
+            type="button"
+            className="pill-btn compact"
+            onClick={() => setExpanded((e) => !e)}
+          >
+            {expanded ? "Hide Prompt" : "Custom Prompt"}
+          </button>
+          {result && (
+            <button
+              type="button"
+              className="pill-btn compact"
+              onClick={() => {
+                setResult(null);
+                setSelectedPreset("");
+                setExpanded(false);
+              }}
+              aria-label="Close mood playlist"
+            >
+              <X size={12} /> Clear
+            </button>
+          )}
+        </div>
+      </div>
+
+      {expanded && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
             if (customMood.trim()) void runMood(customMood, "");
           }}
-          style={{ display: "flex", gap: 6, flex: "1 1 260px", maxWidth: 420 }}
+          style={{ display: "flex", gap: 8, maxWidth: 520 }}
         >
           <input
             type="text"
@@ -72,43 +114,13 @@ export function MoodPickerPanel({ catalog, onPlayItem, onSaveItem }: MoodPickerP
             onChange={(e) => setCustomMood(e.target.value)}
             placeholder="e.g. 20m comedy, calm Nepali story, live world news…"
             aria-label="Describe your viewing mood"
-            style={{ flex: 1, minWidth: 0, height: 34, fontSize: 12.5 }}
+            style={{ flex: 1, minWidth: 0, height: 36, fontSize: 12.5 }}
           />
           <button type="submit" className="pill-btn compact primary" disabled={loading || !customMood.trim()}>
             {loading ? <Loader2 size={13} className="spin" /> : "Match"}
           </button>
         </form>
-      </div>
-
-      <div style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }}>
-        {PRESET_MOODS.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            className={`pill-btn compact ${selectedPreset === m.id ? "primary" : ""}`}
-            onClick={() => {
-              setCustomMood(m.label);
-              void runMood(m.prompt, m.id);
-            }}
-          >
-            {m.label}
-          </button>
-        ))}
-        {result && (
-          <button
-            type="button"
-            className="pill-btn compact"
-            onClick={() => {
-              setResult(null);
-              setSelectedPreset("");
-            }}
-            aria-label="Close mood playlist"
-            style={{ marginLeft: "auto" }}
-          >
-            <X size={12} /> Clear
-          </button>
-        )}
-      </div>
+      )}
 
       {loading && (
         <div style={{ fontSize: 12.5, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 8 }}>

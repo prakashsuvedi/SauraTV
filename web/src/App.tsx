@@ -10,7 +10,6 @@ import {
   Film,
   Flame,
   GraduationCap,
-  Heart,
   Home,
   LogIn,
   LogOut,
@@ -55,6 +54,7 @@ import {
   type OfflineAudioEntry,
 } from "./services/offlineAudio";
 import { ComedyVaultView } from "./components/ComedyVaultView";
+import { CinemaRailRow } from "./components/CinemaRailRow";
 import { FlagBadge } from "./components/FlagBadge";
 import { GlobalCommandModal } from "./components/GlobalCommandModal";
 import { MoodPickerPanel } from "./components/MoodPickerPanel";
@@ -1737,44 +1737,39 @@ export function App() {
     const cardAspect: MediaAspectClass =
       railVariant === "square" ? "SQUARE_1_1" : "WIDESCREEN_16_9";
     return (
-      <section>
-        <div className="section-header">
-          <h2 style={{ margin: 0, fontSize: 19 }}>{title}</h2>
-          {seeAllTab && (
-            <button type="button" className="pill-btn compact" onClick={() => setActiveTab(seeAllTab)}>
-              View All
-            </button>
-          )}
-        </div>
-        <div className={railClass}>
-          {items.slice(0, 18).map((item) => (
-            <div
-              key={item.id}
-              className="media-card"
-              onClick={() => {
-                addHabitMinutes(2);
-                setActivePlayerItem(item);
-              }}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") setActivePlayerItem(item);
-              }}
-            >
-              {renderUniformThumb(item, undefined, cardAspect)}
-              <div className="card-body">
-                <div className="card-title">{item.name}</div>
-                <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                  <FlagBadge code={item.countryCode} countryName={item.countryName} size={12} />
-                  <span>
-                    {item.language} • {buildCategoryLabel(item)} • ★ {item.ratingScore.toFixed(1)}
-                  </span>
-                </div>
+      <CinemaRailRow
+        title={title}
+        actionLabel={seeAllTab ? "Explore All" : undefined}
+        onActionClick={seeAllTab ? () => setActiveTab(seeAllTab) : undefined}
+        railClassName={railClass}
+      >
+        {items.slice(0, 18).map((item) => (
+          <div
+            key={item.id}
+            className="media-card"
+            onClick={() => {
+              addHabitMinutes(2);
+              setActivePlayerItem(item);
+            }}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") setActivePlayerItem(item);
+            }}
+          >
+            {renderUniformThumb(item, undefined, cardAspect)}
+            <div className="card-body">
+              <div className="card-title">{item.name}</div>
+              <div className="card-meta" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                <FlagBadge code={item.countryCode} countryName={item.countryName} size={11} />
+                <span>
+                  {item.language} • ★ {item.ratingScore.toFixed(1)}
+                </span>
               </div>
             </div>
-          ))}
-        </div>
-      </section>
+          </div>
+        ))}
+      </CinemaRailRow>
     );
   };
 
@@ -1924,7 +1919,7 @@ export function App() {
 
       {/* Main Content */}
       <main className="main-area">
-        <header className="top-bar">
+        <header className={`top-bar ${activeTab === "HOME" ? "home-over-hero" : ""}`}>
           <div className="search-box" onClick={() => setCommandOpen(true)} style={{ cursor: "pointer" }}>
             <Search size={16} color="var(--text-muted)" />
             <input
@@ -2010,87 +2005,13 @@ export function App() {
         </header>
 
         {activeTab === "HOME" && (
-          <div className="page-container">
+          <div className="home-page-flow">
             {catalogLoading && !activeHero ? (
-              <HeroSkeleton />
+              <div className="page-container">
+                <HeroSkeleton />
+              </div>
             ) : activeHero ? (
-              <section className="hero-banner">
-                <div className="hero-content">
-                  <div className="hero-greeting-header">
-                    <div className="hero-greeting-eyebrow">
-                      <span className="hero-greeting-dot" aria-hidden="true" />
-                      <span>{heroGreeting.eyebrow}</span>
-                      {heroItems.length > 1 && (
-                        <span style={{ color: "var(--text-muted)", fontWeight: 700 }}>
-                          • {(heroIndex % heroItems.length) + 1}/{heroItems.length}
-                        </span>
-                      )}
-                    </div>
-                    <h1 className="hero-greeting-title display-font">{heroGreeting.salutation}</h1>
-                    <p className="hero-greeting-sub">{heroGreeting.subtitle}</p>
-                  </div>
-
-                  <div className="hero-spotlight-body">
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <span className="badge live">
-                        {activeHero.sourceType === "LIVE_TV" ? "LIVE NOW" : "TOP VALUE"}
-                      </span>
-                      <span className="badge quality">
-                        <FlagBadge code={regionFlagCode(activeHero.regionPillar)} countryName={regionLabel(activeHero.regionPillar)} showLabel size={12} />
-                      </span>
-                      <span className="badge verified">
-                        Val {Math.round(activeHero.valueScore || activeHero.ratingScore * 18)}
-                      </span>
-                    </div>
-                    <h2 style={{ margin: 0, fontSize: 30, lineHeight: 1.15 }}>{activeHero.name}</h2>
-                    <p style={{ margin: 0, color: "var(--text-muted)", maxWidth: 520, fontSize: 13.5, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, lineHeight: 1.45 }}>
-                      <FlagBadge code={activeHero.countryCode} countryName={activeHero.countryName} size={13} />
-                      <span>
-                        {activeHero.language} • {activeHero.category} —{" "}
-                        {activeHero.description || activeHero.probeSummary}
-                      </span>
-                    </p>
-                    <div style={{ display: "flex", gap: 10, marginTop: 6, flexWrap: "wrap" }}>
-                      <button
-                        type="button"
-                        className="pill-btn primary"
-                        onClick={() => {
-                          addHabitMinutes(2);
-                          handleLaunchPlayerItem(activeHero);
-                        }}
-                      >
-                        <Play size={15} /> Watch Now
-                      </button>
-                      <button
-                        type="button"
-                        className="pill-btn"
-                        onClick={() => void handleToggleFavorite(activeHero)}
-                      >
-                        <Heart size={15} /> {favoriteIds.has(activeHero.id) ? "Saved" : "Save"}
-                      </button>
-                      <button
-                        type="button"
-                        className="pill-btn"
-                        onClick={() => handleQuickVote(activeHero.id, "UP")}
-                        aria-label="Worth Watching"
-                      >
-                        <ThumbsUp
-                          size={14}
-                          color={quickVotes[activeHero.id] === "UP" ? "#22C58B" : undefined}
-                        />{" "}
-                        Worth It
-                      </button>
-                      <button
-                        type="button"
-                        className="pill-btn"
-                        onClick={() => handleShareLink(activeHero.name, activeHero.id)}
-                        aria-label="Share"
-                      >
-                        <Share2 size={14} /> Share
-                      </button>
-                    </div>
-                  </div>
-                </div>
+              <section className="hero-banner" aria-label="Featured spotlight">
                 <div className="hero-media">
                   <SmartMediaImage
                     src={activeHero.backdropUrl || activeHero.posterUrl || activeHero.logoUrl}
@@ -2099,108 +2020,110 @@ export function App() {
                     aspectClass="WIDESCREEN_16_9"
                     loading="eager"
                   />
-                  {heroItems.length > 1 && (
-                    <div className="hero-dots-bar" aria-label="Featured slides">
-                      {heroItems.map((slide, idx) => {
-                        const isActive = idx === heroIndex % heroItems.length;
-                        return (
-                          <button
-                            key={slide.id}
-                            type="button"
-                            className={`hero-dot-btn ${isActive ? "active" : ""}`}
-                            onClick={() => setHeroIndex(idx)}
-                            aria-label={`Show featured slide ${idx + 1}: ${slide.name}`}
-                          />
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
+                <div className="hero-content">
+                  <div className="hero-spotlight-body">
+                    <div className="hero-greeting-eyebrow">
+                      <span className="hero-greeting-dot" aria-hidden="true" />
+                      <span>
+                        {heroGreeting.salutation} • {activeHero.sourceType === "LIVE_TV" ? "LIVE NOW" : "FEATURED TONIGHT"}
+                      </span>
+                      {heroItems.length > 1 && (
+                        <span style={{ opacity: 0.7 }}>
+                          {(heroIndex % heroItems.length) + 1}/{heroItems.length}
+                        </span>
+                      )}
+                    </div>
+                    <h1 className="hero-title-display display-font">{activeHero.name}</h1>
+                    <div className="hero-meta-strip">
+                      <span className="hero-match-pill">
+                        {Math.min(99, Math.max(78, Math.round(activeHero.valueScore || activeHero.ratingScore * 19)))}% Match
+                      </span>
+                      {activeHero.releaseYear > 0 && <span>{activeHero.releaseYear}</span>}
+                      <span className="hero-meta-outline">
+                        {activeHero.qualityLabel || (activeHero.sourceType === "LIVE_TV" ? "LIVE" : "HD")}
+                      </span>
+                      <span className="hero-meta-outline">{activeHero.maturityRating || "PG"}</span>
+                      <FlagBadge code={activeHero.countryCode} countryName={activeHero.countryName} size={13} />
+                      <span>
+                        {activeHero.language} • {activeHero.category}
+                      </span>
+                    </div>
+                    <p className="hero-synopsis">
+                      {activeHero.description || activeHero.probeSummary || heroGreeting.subtitle}
+                    </p>
+                    <div className="hero-cta-row">
+                      <button
+                        type="button"
+                        className="hero-play-btn"
+                        onClick={() => {
+                          addHabitMinutes(2);
+                          handleLaunchPlayerItem(activeHero);
+                        }}
+                      >
+                        <Play size={18} fill="currentColor" /> Play
+                      </button>
+                      <button
+                        type="button"
+                        className="hero-glass-btn"
+                        onClick={() => void handleToggleFavorite(activeHero)}
+                      >
+                        {favoriteIds.has(activeHero.id) ? <CheckCircle2 size={17} /> : <Plus size={18} />}
+                        {favoriteIds.has(activeHero.id) ? "In My List" : "My List"}
+                      </button>
+                      <button
+                        type="button"
+                        className="hero-icon-btn"
+                        onClick={() => handleQuickVote(activeHero.id, "UP")}
+                        aria-label="Worth Watching"
+                        title="Worth Watching"
+                      >
+                        <ThumbsUp
+                          size={17}
+                          color={quickVotes[activeHero.id] === "UP" ? "#4ade80" : undefined}
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        className="hero-icon-btn"
+                        onClick={() => handleShareLink(activeHero.name, activeHero.id)}
+                        aria-label="Share"
+                        title="Share"
+                      >
+                        <Share2 size={17} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                {heroItems.length > 1 && (
+                  <div className="hero-dots-bar" aria-label="Featured slides">
+                    {heroItems.map((slide, idx) => {
+                      const isActive = idx === heroIndex % heroItems.length;
+                      return (
+                        <button
+                          key={slide.id}
+                          type="button"
+                          className={`hero-dot-btn ${isActive ? "active" : ""}`}
+                          onClick={() => setHeroIndex(idx)}
+                          aria-label={`Show featured slide ${idx + 1}: ${slide.name}`}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
               </section>
             ) : null}
 
-            {/* Unified Home Concierge Bar (Habit Streak & Quick Hubs) */}
-            <section
-              className="glass-panel"
-              style={{
-                padding: "13px 18px",
-                marginBottom: 18,
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: 14,
-              }}
-            >
-              <div style={{ flex: "1 1 260px", minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
-                  <span className="badge verified">🔥 {habitStats.currentStreakDays}d Habit Streak</span>
-                  <strong style={{ fontSize: 13.5 }}>
-                    {habitStats.dailyActiveMinutes}/15m daily watch goal
-                  </strong>
-                  {newSinceLastVisitCount > 0 && (
-                    <span className="critic-chip">+{newSinceLastVisitCount} New Drops</span>
-                  )}
-                </div>
-                <div className="consensus-track" style={{ maxWidth: 340 }}>
-                  <div
-                    className="consensus-fill"
-                    style={{ width: `${Math.min(100, Math.round((habitStats.dailyActiveMinutes / 15) * 100))}%` }}
-                  />
-                </div>
-              </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button type="button" className="pill-btn primary" onClick={triggerInstantPlay}>
-                  <Zap size={14} /> {continueWatchingItems[0] ? `Resume ${continueWatchingItems[0].item.name.slice(0, 18)}` : "Instant Play"}
-                </button>
-                <button
-                  type="button"
-                  className="pill-btn compact"
-                  onClick={() => {
-                    setAudioInitialSubTab("STORIES");
-                    setActiveTab("AUDIO_STORIES");
-                  }}
+            <div className="home-rails-container">
+              {catalogLoading && freshDropItems.length === 0 && (
+                <GridSkeleton count={6} ratio="ratio-wide" />
+              )}
+
+              {continueWatchingItems.length > 0 && (
+                <CinemaRailRow
+                  title="Continue Watching"
+                  railClassName="rail-scroll wide-rail"
                 >
-                  <Moon size={13} /> Bedtime Stories
-                </button>
-                <button
-                  type="button"
-                  className="pill-btn compact"
-                  onClick={() => {
-                    setAudioInitialSubTab("PODCASTS");
-                    setActiveTab("AUDIO_STORIES");
-                  }}
-                >
-                  <Mic size={13} /> Podcasts
-                </button>
-                <button type="button" className="pill-btn compact" onClick={() => setActiveTab("STUDY")}>
-                  Study Lounge
-                </button>
-                <button type="button" className="pill-btn compact" onClick={() => setActiveTab("SPORTS_NEWS")}>
-                  <Trophy size={13} /> Sports &amp; News
-                </button>
-                <button type="button" className="pill-btn compact" onClick={() => setActiveTab("REVIEWS")}>
-                  <Newspaper size={13} /> Reviews
-                </button>
-              </div>
-            </section>
-
-            <MoodPickerPanel
-              catalog={visibleCatalog}
-              onPlayItem={(item) => handleLaunchPlayerItem(item)}
-              onSaveItem={(item) => void handleToggleFavorite(item)}
-            />
-
-            {catalogLoading && freshDropItems.length === 0 && (
-              <GridSkeleton count={6} ratio="ratio-wide" />
-            )}
-
-            {continueWatchingItems.length > 0 && (
-              <section>
-                <div className="section-header">
-                  <h2 style={{ margin: 0, fontSize: 19 }}>Continue Watching</h2>
-                </div>
-                <div className="rail-scroll wide-rail">
                   {continueWatchingItems.map(({ history, item }) => {
                     const pct =
                       history.durationMs > 0
@@ -2219,27 +2142,137 @@ export function App() {
                             category={buildCategoryLabel(item)}
                             aspectClass="WIDESCREEN_16_9"
                           />
+                          <div className="thumb-vignette" />
                           <div className="thumb-play-overlay" aria-hidden="true">
                             <div className="thumb-play-circle">
                               <Play size={18} fill="currentColor" />
                             </div>
                           </div>
-                        </div>
-                        <div className="progress-bar-track">
-                          <div className="progress-bar-fill" style={{ width: `${pct}%` }} />
+                          <div
+                            className="progress-bar-track"
+                            style={{ position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 3, height: 3 }}
+                          >
+                            <div className="progress-bar-fill" style={{ width: `${pct}%` }} />
+                          </div>
                         </div>
                         <div className="card-body">
                           <div className="card-title">{item.name}</div>
                           <div className="card-meta" style={{ color: "var(--accent-soft)" }}>
-                            {pct}% watched
+                            {pct}% watched • Resume
                           </div>
                         </div>
                       </div>
                     );
                   })}
+                </CinemaRailRow>
+              )}
+
+              {(recentPositiveMovies.length >= 4 || freshDropItems.length >= 4) && (
+                <CinemaRailRow
+                  title="Top 10 on SauraTV Today"
+                  actionLabel="All Cinema"
+                  onActionClick={() => setActiveTab("CINEMA")}
+                  railClassName="rail-scroll top10-rail"
+                >
+                  {(recentPositiveMovies.length >= 6 ? recentPositiveMovies : freshDropItems)
+                    .slice(0, 10)
+                    .map((item, idx) => (
+                      <div
+                        key={`top10_${item.id}`}
+                        className="top10-item"
+                        onClick={() => {
+                          addHabitMinutes(2);
+                          handleLaunchPlayerItem(item);
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") handleLaunchPlayerItem(item);
+                        }}
+                        title={`${idx + 1}. ${item.name}`}
+                      >
+                        <span className="top10-rank-num" aria-hidden="true">
+                          {idx + 1}
+                        </span>
+                        <div className="top10-poster">
+                          <SmartMediaImage
+                            src={item.posterUrl || item.backdropUrl || item.logoUrl}
+                            alt={item.name}
+                            category={buildCategoryLabel(item)}
+                            aspectClass="POSTER_2_3"
+                          />
+                          <div className="thumb-vignette" />
+                          <span
+                            className="card-micro-badge verified"
+                            style={{ top: "auto", bottom: 7, left: 7 }}
+                          >
+                            ★ {item.ratingScore.toFixed(1)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                </CinemaRailRow>
+              )}
+
+              {/* Slim One-Line Quick Hub & Habit Ribbon */}
+              <section className="concierge-ribbon" style={{ marginTop: 14 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <span className="badge verified">🔥 {habitStats.currentStreakDays}d Streak</span>
+                  <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--text-muted)" }}>
+                    {habitStats.dailyActiveMinutes}/15m daily goal
+                  </span>
+                  <div className="consensus-track" style={{ width: 96, height: 5 }}>
+                    <div
+                      className="consensus-fill"
+                      style={{ width: `${Math.min(100, Math.round((habitStats.dailyActiveMinutes / 15) * 100))}%` }}
+                    />
+                  </div>
+                  {newSinceLastVisitCount > 0 && (
+                    <span className="critic-chip">+{newSinceLastVisitCount} New</span>
+                  )}
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="pill-btn compact"
+                    onClick={() => setActiveTab("SPORTS_NEWS")}
+                  >
+                    <Trophy size={13} /> Sports &amp; News
+                  </button>
+                  <button
+                    type="button"
+                    className="pill-btn compact"
+                    onClick={() => {
+                      setAudioInitialSubTab("STORIES");
+                      setActiveTab("AUDIO_STORIES");
+                    }}
+                  >
+                    <Moon size={13} /> Night Stories
+                  </button>
+                  <button
+                    type="button"
+                    className="pill-btn compact"
+                    onClick={() => {
+                      setAudioInitialSubTab("PODCASTS");
+                      setActiveTab("AUDIO_STORIES");
+                    }}
+                  >
+                    <Mic size={13} /> Podcasts
+                  </button>
+                  <button type="button" className="pill-btn compact" onClick={() => setActiveTab("STUDY")}>
+                    Study Lounge
+                  </button>
+                  <button type="button" className="pill-btn compact" onClick={() => setActiveTab("REVIEWS")}>
+                    <Newspaper size={13} /> Reviews
+                  </button>
                 </div>
               </section>
-            )}
+
+              <MoodPickerPanel
+                catalog={visibleCatalog}
+                onPlayItem={(item) => handleLaunchPlayerItem(item)}
+                onSaveItem={(item) => void handleToggleFavorite(item)}
+              />
 
             {Object.keys(offlineAudioMap).length > 0 && (
               <section>
@@ -2735,6 +2768,7 @@ export function App() {
 
             {renderMediaRail("Sports & Partner Portals", sportsItems, "LIVE_TV", "wide")}
             {renderMediaRail("Kids & Family Cartoons", kidsItems, "KIDS", "wide")}
+            </div>
           </div>
         )}
 
