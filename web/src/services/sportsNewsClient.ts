@@ -98,8 +98,8 @@ function parseBrowserEspnEvents(
       title,
       homeTeam,
       awayTeam,
-      homeScore: String(home?.score ?? (statusState === "UPCOMING" ? "-" : "0")),
-      awayScore: String(away?.score ?? (statusState === "UPCOMING" ? "-" : "0")),
+      homeScore: statusState === "UPCOMING" ? "-" : String(home?.score ?? "0"),
+      awayScore: statusState === "UPCOMING" ? "-" : String(away?.score ?? "0"),
       homeAbbr: (home?.team?.abbreviation || homeTeam.slice(0, 3)).toUpperCase(),
       awayAbbr: (away?.team?.abbreviation || awayTeam.slice(0, 3)).toUpperCase(),
       statusState,
@@ -113,7 +113,13 @@ function parseBrowserEspnEvents(
           ? regionPillar === "INDIA"
             ? "dd sports cricket"
             : "sports cricket live"
-          : "sports football live",
+          : sport === "BASKETBALL"
+          ? "nba basketball sports live"
+          : sport === "AMERICAN_FOOTBALL"
+          ? "nfl football sports live"
+          : sport === "HOCKEY"
+          ? "hockey nhl sports live"
+          : "sports live",
     };
   });
 }
@@ -153,10 +159,46 @@ export async function fetchSportsAndNewsFeed(preferLive = true): Promise<SportsN
   if (liveMatches.length === 0) {
     const corsTargets: Array<{ url: string; sport: SportKind; league: string; region: RegionPillar }> = [
       {
+        url: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard",
+        sport: "BASKETBALL",
+        league: "NBA",
+        region: "WEST",
+      },
+      {
+        url: "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard",
+        sport: "AMERICAN_FOOTBALL",
+        league: "NFL",
+        region: "WEST",
+      },
+      {
+        url: "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard",
+        sport: "HOCKEY",
+        league: "NHL",
+        region: "WEST",
+      },
+      {
         url: "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard",
         sport: "FOOTBALL",
         league: "Premier League",
         region: "WEST",
+      },
+      {
+        url: "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard",
+        sport: "FOOTBALL",
+        league: "La Liga",
+        region: "WEST",
+      },
+      {
+        url: "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard",
+        sport: "FOOTBALL",
+        league: "Serie A",
+        region: "WEST",
+      },
+      {
+        url: "https://site.api.espn.com/apis/site/v2/sports/soccer/ind.1/scoreboard",
+        sport: "FOOTBALL",
+        league: "Indian Super League",
+        region: "INDIA",
       },
       {
         url: "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard",
@@ -165,9 +207,21 @@ export async function fetchSportsAndNewsFeed(preferLive = true): Promise<SportsN
         region: "WEST",
       },
       {
-        url: "https://site.api.espn.com/apis/personalized/v2/scoreboard/header?sport=cricket&region=us&lang=en",
+        url: "https://site.api.espn.com/apis/site/v2/sports/cricket/8044/scoreboard",
         sport: "CRICKET",
-        league: "International Cricket",
+        league: "Big Bash League",
+        region: "GLOBAL",
+      },
+      {
+        url: "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard",
+        sport: "MOTORSPORT",
+        league: "Formula 1",
+        region: "GLOBAL",
+      },
+      {
+        url: "https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard",
+        sport: "TENNIS",
+        league: "ATP Tennis",
         region: "GLOBAL",
       },
     ];

@@ -26,8 +26,50 @@ interface SportsAndNewsViewProps {
   onStatusToast: (msg: string) => void;
 }
 
-type SportFilter = "ALL" | "LIVE" | "CRICKET" | "FOOTBALL";
+type SportFilter =
+  | "ALL"
+  | "LIVE"
+  | "CRICKET"
+  | "FOOTBALL"
+  | "BASKETBALL"
+  | "AMERICAN_FOOTBALL"
+  | "HOCKEY"
+  | "OTHER";
 type NewsRegionFilter = "ALL" | RegionPillar;
+
+function formatSportLabel(sport: LiveMatchEvent["sport"]): string {
+  switch (sport) {
+    case "CRICKET":
+      return "Cricket";
+    case "FOOTBALL":
+      return "Football";
+    case "BASKETBALL":
+      return "NBA";
+    case "AMERICAN_FOOTBALL":
+      return "NFL";
+    case "HOCKEY":
+      return "NHL";
+    case "MOTORSPORT":
+      return "F1";
+    case "TENNIS":
+      return "Tennis";
+    case "BASEBALL":
+      return "MLB";
+    default:
+      return "Sports";
+  }
+}
+
+function formatKickoffTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "Scheduled";
+  return new Date(ts).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
 
 export function SportsAndNewsView({
   liveChannels,
@@ -79,6 +121,11 @@ export function SportsAndNewsView({
       if (sportFilter === "LIVE") return m.statusState === "LIVE";
       if (sportFilter === "CRICKET") return m.sport === "CRICKET";
       if (sportFilter === "FOOTBALL") return m.sport === "FOOTBALL";
+      if (sportFilter === "BASKETBALL") return m.sport === "BASKETBALL";
+      if (sportFilter === "AMERICAN_FOOTBALL") return m.sport === "AMERICAN_FOOTBALL";
+      if (sportFilter === "HOCKEY") return m.sport === "HOCKEY";
+      if (sportFilter === "OTHER")
+        return m.sport === "MOTORSPORT" || m.sport === "TENNIS" || m.sport === "BASEBALL";
       return true;
     });
   }, [matches, sportFilter]);
@@ -164,7 +211,7 @@ export function SportsAndNewsView({
               <span className="badge verified">100% Free &bull; Calm Ad-Light</span>
             </div>
             <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 4 }}>
-              Cricket &amp; Football live scoreboards synced every 60s, plus regional headlines from Nepal, India, West &amp; Global desks.
+              Live ESPN &amp; ESPNcricinfo scoreboards across Cricket, Football, NBA, NFL, NHL, F1 &amp; Tennis (zero mock data), plus verified regional RSS news.
               {generatedAt ? ` • Updated ${formatRelativeTime(generatedAt)}` : ""}
             </div>
           </div>
@@ -246,7 +293,7 @@ export function SportsAndNewsView({
       <section style={{ display: "grid", gap: 12 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <h3 style={{ margin: 0, fontSize: 17, display: "flex", alignItems: "center", gap: 8 }}>
-            <Trophy size={16} color="var(--accent)" /> Live Cricket &amp; Football Scoreboard
+            <Trophy size={16} color="var(--accent)" /> Live Multi-Sport Scoreboard
           </h3>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {(
@@ -255,6 +302,17 @@ export function SportsAndNewsView({
                 ["LIVE", `Live (${liveMatchCount})`],
                 ["CRICKET", `Cricket (${matches.filter((m) => m.sport === "CRICKET").length})`],
                 ["FOOTBALL", `Football (${matches.filter((m) => m.sport === "FOOTBALL").length})`],
+                ["BASKETBALL", `NBA (${matches.filter((m) => m.sport === "BASKETBALL").length})`],
+                ["AMERICAN_FOOTBALL", `NFL (${matches.filter((m) => m.sport === "AMERICAN_FOOTBALL").length})`],
+                ["HOCKEY", `NHL (${matches.filter((m) => m.sport === "HOCKEY").length})`],
+                [
+                  "OTHER",
+                  `F1 & Tennis (${
+                    matches.filter(
+                      (m) => m.sport === "MOTORSPORT" || m.sport === "TENNIS" || m.sport === "BASEBALL"
+                    ).length
+                  })`,
+                ],
               ] as Array<[SportFilter, string]>
             ).map(([id, label]) => (
               <button
@@ -299,7 +357,7 @@ export function SportsAndNewsView({
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
                   <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {match.sport === "CRICKET" ? "Cricket" : "Football"} &bull; {match.league}
+                    {formatSportLabel(match.sport)} &bull; {match.league} &bull; {match.sourceName}
                   </span>
                   <span
                     className={`badge ${match.statusState === "LIVE" ? "live" : "quality"}`}
@@ -312,11 +370,15 @@ export function SportsAndNewsView({
                 <div style={{ display: "grid", gap: 6, fontVariantNumeric: "tabular-nums" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                     <span style={{ fontWeight: 700, fontSize: 13.5 }}>{match.homeTeam}</span>
-                    <span style={{ fontWeight: 800, fontSize: 14.5, color: "var(--text)" }}>{match.homeScore}</span>
+                    <span style={{ fontWeight: 800, fontSize: 14.5, color: match.statusState === "UPCOMING" ? "var(--text-muted)" : "var(--text)" }}>
+                      {match.statusState === "UPCOMING" ? "vs" : match.homeScore}
+                    </span>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                     <span style={{ fontWeight: 700, fontSize: 13.5 }}>{match.awayTeam}</span>
-                    <span style={{ fontWeight: 800, fontSize: 14.5, color: "var(--text)" }}>{match.awayScore}</span>
+                    <span style={{ fontWeight: 800, fontSize: match.statusState === "UPCOMING" ? 11.5 : 14.5, color: match.statusState === "UPCOMING" ? "var(--text-muted)" : "var(--text)" }}>
+                      {match.statusState === "UPCOMING" ? formatKickoffTime(match.startTimeIso) : match.awayScore}
+                    </span>
                   </div>
                 </div>
 

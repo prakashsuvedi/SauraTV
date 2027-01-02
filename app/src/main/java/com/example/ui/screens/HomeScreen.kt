@@ -53,7 +53,9 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelfImprovement
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.SportsCricket
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -143,6 +145,7 @@ import com.example.ui.components.HomeLoadingSkeletonSection
 import com.example.ui.components.HomeRecentPositiveMoviesRail
 import com.example.ui.components.HomeReleaseRadarCarousel
 import com.example.ui.components.HomeReviewsPreviewRail
+import com.example.ui.components.HomeSpiritualAndYogaRail
 import com.example.ui.components.HomeStudyAndCoursesRail
 import com.example.ui.components.HomeThrillerSeriesRail
 import com.example.ui.components.HomeTop10RankedRail
@@ -265,6 +268,7 @@ fun HomeScreen(
     onClearMoodPlaylist: () -> Unit = {},
     episodeRecapStates: Map<String, EpisodeRecapUiState> = emptyMap(),
     onRequestRecap: (itemId: String, title: String, category: String, description: String, progressPct: Int) -> Unit = { _, _, _, _, _ -> },
+    onToggleEpisodeComplete: (ChannelEntity, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -381,38 +385,42 @@ fun HomeScreen(
         selectedEra,
         selectedAudienceFilter
     ) {
-        val weeklyFiltered = state.weeklySpotlight.slides.filter {
-            DiscoveryHelpers.matchesAudience(it.channel, selectedAudienceFilter)
+        val noiseRegex = Regex(
+            "\\b(news|episode|ep\\s*\\.?\\s*\\d+|trailer|teaser|nasa|artemis|lecture|course|tutorial|step\\s+\\d+|live)\\b",
+            RegexOption.IGNORE_CASE
+        )
+        val isCleanHeroCandidate: (ChannelWithPrograms) -> Boolean = { item ->
+            val ch = item.channel
+            ch.contentType != ContentSourceType.LIVE_TV &&
+                !ch.contentType.isAudioOnly &&
+                !ch.category.contains("News", true) &&
+                !ch.category.contains("Study", true) &&
+                !ch.category.contains("Science", true) &&
+                !noiseRegex.containsMatchIn(ch.name)
         }
-        if (weeklyFiltered.isNotEmpty()) {
-            weeklyFiltered
-        } else {
-            val pool = (state.personalizedVod + state.personalizedYoutube)
-                .filter {
+        val pool = (state.weeklySpotlight.slides + state.personalizedVod + state.personalizedYoutube)
+            .distinctBy { it.channel.id }
+            .filter {
+                isCleanHeroCandidate(it) &&
+                    (isAllCategory || GenreCatalog.matchesGenre(it.channel, selectedCategory)) &&
+                    selectedEra.matches(it.channel.releaseYear, it.channel.name, it.channel.description) &&
+                    DiscoveryHelpers.matchesAudience(it.channel, selectedAudienceFilter)
+            }
+        val featuredFirst = pool.filter { it.channel.isFeatured }
+        val diversified = buildList<ChannelWithPrograms> {
+            (featuredFirst + pool).forEach { candidate ->
+                if (size < 6 && none { existing -> existing.channel.id == candidate.channel.id }) {
+                    add(candidate)
+                }
+            }
+        }
+        diversified.ifEmpty {
+            state.featuredChannels.filter {
+                !it.channel.contentType.isAudioOnly &&
                     it.channel.contentType != ContentSourceType.LIVE_TV &&
-                        (isAllCategory || GenreCatalog.matchesGenre(it.channel, selectedCategory)) &&
-                        selectedEra.matches(it.channel.releaseYear, it.channel.name, it.channel.description) &&
-                        DiscoveryHelpers.matchesAudience(it.channel, selectedAudienceFilter)
-                }
-            val featuredFirst = pool.filter { it.channel.isFeatured }
-            val diversified = buildList<ChannelWithPrograms> {
-                featuredFirst.forEach { candidate ->
-                    if (size < 6 && none { existing -> existing.channel.id == candidate.channel.id }) {
-                        add(candidate)
-                    }
-                }
-                pool.forEach { candidate ->
-                    if (size < 6 && none { existing -> existing.channel.id == candidate.channel.id }) {
-                        add(candidate)
-                    }
-                }
-            }
-            diversified.ifEmpty {
-                state.featuredChannels.filter {
-                    !it.channel.contentType.isAudioOnly &&
-                        DiscoveryHelpers.matchesAudience(it.channel, selectedAudienceFilter)
-                }.take(5)
-            }
+                    !it.channel.category.contains("News", true) &&
+                    DiscoveryHelpers.matchesAudience(it.channel, selectedAudienceFilter)
+            }.take(5)
         }
     }
 
@@ -440,6 +448,11 @@ fun HomeScreen(
     }
     val trendingWideItems = remember(allSpotlightItems) {
         allSpotlightItems.take(12)
+    }
+    val spiritualYogaItems = remember(state.allChannels) {
+        state.allChannels.filter {
+            DiscoveryHelpers.isSpiritualDevotional(it.channel) || DiscoveryHelpers.isYogaWellness(it.channel)
+        }
     }
     val hindiCinemaItems = remember(state.playableMovies, state.youtubeChannels, selectedEra) {
         val narrativeSeriesIds = setOf(
@@ -486,6 +499,27 @@ fun HomeScreen(
             GenreCatalog.matchesGenre(it.channel, "Horror") &&
                 selectedEra.matches(it.channel.releaseYear, it.channel.name, it.channel.description, it.channel.genresCsv)
         }.distinctBy { it.channel.id }
+    }
+    val shortFilmsItems = remember(state.allChannels) {
+        state.allChannels.filter {
+            val ch = it.channel
+            ch.category.equals("Short Films", ignoreCase = true) ||
+                ch.genresCsv.contains("Short Film", ignoreCase = true) ||
+                ch.id.startsWith("short_")
+        }.distinctBy { it.channel.id }
+    }
+    val historyChronologicalItems = remember(state.allChannels) {
+        state.allChannels.filter {
+            val ch = it.channel
+            ch.contentType != ContentSourceType.LIVE_TV &&
+                !ch.contentType.isAudioOnly &&
+                ch.releaseYear in 1895..2027 &&
+                (GenreCatalog.matchesGenre(ch, "History") ||
+                    ch.seriesId == "doc_first_movies" ||
+                    ch.seriesId == "doc_ancient_civilizations" ||
+                    ch.genresCsv.contains("Classic", ignoreCase = true) && ch.releaseYear <= 1975)
+        }.distinctBy { it.channel.id }
+            .sortedWith(compareBy({ it.channel.releaseYear }, { it.channel.episodeNumber.coerceAtLeast(1) }, { it.channel.name }))
     }
     val cartoonRailItems = remember(state.cartoonsChannels, selectedEra) {
         state.cartoonsChannels.filter {
@@ -885,710 +919,19 @@ fun HomeScreen(
                     }
                 }
 
-                // 2. Netflix-style Top 10 Ranked Rail immediately beneath Hero Billboard
-                val top10Source = state.topRatedTrendingBalanced
-                    .ifEmpty { state.recentPositiveMovies }
-                    .ifEmpty { state.topLatestContent }
-                    .ifEmpty { vodRailItems }
-                if (top10Source.size >= 3 && selectedViewerType != ViewerExperienceType.AUDIO_PODCASTS) {
+                val heroIds = heroSlides.map { it.channel.id }.toSet()
+
+                // 2. Continue Watching (ONLY when user started watching — right under Hero!)
+                if (state.continueWatching.isNotEmpty()) {
                     item(
-                        key = "home_top10_ranked_item",
+                        key = "home_continue_watching_item",
                         span = { GridItemSpan(columns) },
                         contentType = "carousel"
                     ) {
-                        HomeTop10RankedRail(
-                            items = top10Source,
-                            onCardClick = { previewChannelId = it.channel.id },
-                            onSeeAllClick = { openExplorer("Top 10 on SauraTV Today", top10Source, null) }
-                        )
-                    }
-                }
-
-                // 3. Compact Quick Hub, Daily Streak & Collapsible Mood Concierge
-                item(
-                    key = "home_daily_streak_concierge_item",
-                    span = { GridItemSpan(columns) },
-                    contentType = "streak_concierge"
-                ) {
-                    val resumeEntry = state.continueWatching.firstOrNull()
-                    val npLiveCount = state.liveTvCountryCounts["np"] ?: state.liveTvCountryCounts["NP"] ?: 0
-                    val inLiveCount = state.liveTvCountryCounts["in"] ?: state.liveTvCountryCounts["IN"] ?: 0
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        HomeDailyHabitQuickBar(
-                            nepaliLiveCount = npLiveCount,
-                            indiaLiveCount = inLiveCount,
-                            onLiveTvClick = { onSelectHomeSection(HomeSection.LIVE_TV) },
-                            onNightStoriesClick = { onSelectHomeSection(HomeSection.STORIES) },
-                            onKidsCornerClick = onEnterKidsCorner,
-                            onSportsNewsClick = onOpenSportsAndNews
-                        )
-                        HomeDailyStreakConciergeCard(
-                            habitStats = state.habitStats,
-                            resumeTitle = resumeEntry?.title,
-                            onInstantPlayClick = onInstantPlay,
-                            onOpenStudyGroups = onOpenStudyGroups,
-                            onOpenReviewsHub = onOpenReviewsHub
-                        )
-                        AiMoodPickerSection(
-                            aiMoodState = aiMoodState,
-                            onGenerateMoodPlaylist = onGenerateMoodPlaylist,
-                            onClearMoodPlaylist = onClearMoodPlaylist,
-                            onWatchChannel = onWatchChannel
-                        )
-                    }
-                }
-
-                // 2B. Saved Offline Audio Stories Rail (1-tap commute & flight playback)
-                val savedOfflineItems = offlineAudioStates.values
-                    .filter { it.status == OfflineDownloadStatus.SAVED && it.record != null }
-                    .sortedByDescending { it.record?.savedAtMs ?: 0L }
-                if (savedOfflineItems.isNotEmpty()) {
-                    item(
-                        key = "home_saved_offline_stories_item",
-                        span = { GridItemSpan(columns) },
-                        contentType = "carousel"
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SliderSectionHeader(
-                                title = "Saved Offline Stories (${savedOfflineItems.size})",
-                                actionLabel = "Stories Hub",
-                                onActionClick = {
-                                    useRealAudioStories = true
-                                    realAudioSavedOfflineOnly = true
-                                    onSelectHomeSection(HomeSection.STORIES)
-                                },
-                                actionTag = "see_all_saved_offline"
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(savedOfflineItems.take(10), key = { "home_off_${it.episodeId}" }) { off ->
-                                    val rec = off.record ?: return@items
-                                    Surface(
-                                        onClick = {
-                                            val matchingShow = realAudioShows.firstOrNull { it.id == rec.showId }
-                                            val matchingEp = matchingShow?.episodes?.firstOrNull { it.id == rec.episodeId }
-                                            val entity = if (matchingShow != null && matchingEp != null) {
-                                                AudioStoriesCatalogLoader.toChannelEntity(matchingShow, matchingEp)
-                                            } else {
-                                                AudioStoriesCatalogLoader.toChannelEntity(
-                                                    AudioStoryShowDto(
-                                                        id = rec.showId.ifBlank { "offline_show" },
-                                                        title = rec.showTitle.ifBlank { "Offline Story" },
-                                                        author = "SauraTV Offline",
-                                                        language = rec.language.ifBlank { "English" },
-                                                        artworkUrl = rec.artworkUrl
-                                                    ),
-                                                    AudioStoryEpisodeDto(
-                                                        id = rec.episodeId,
-                                                        title = rec.title,
-                                                        audioUrl = off.localPath ?: "",
-                                                        durationLabel = rec.durationLabel
-                                                    )
-                                                )
-                                            }
-                                            val resumeMs = state.continueWatching
-                                                .firstOrNull { it.streamId == rec.episodeId && !it.completed }
-                                                ?.positionMs ?: 0L
-                                            onPlayAudioStoryWithQueue(entity, emptyList(), resumeMs)
-                                        },
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                                        modifier = Modifier
-                                            .width(220.dp)
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("home_offline_card_${rec.episodeId}")
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = "OFFLINE • ${OfflineAudioManager.formatBytes(rec.byteSize)}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Text(
-                                                text = rec.title,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = rec.showTitle.ifBlank { rec.durationLabel },
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 3. Recent Movies with Wide Positive Reviews (>= 80% consensus, 2:3 uniform posters)
-                if (showCinema && state.recentPositiveMovies.isNotEmpty()) {
-                    item(
-                        key = "home_recent_positive_movies_item",
-                        span = { GridItemSpan(columns) },
-                        contentType = "carousel"
-                    ) {
-                        HomeRecentPositiveMoviesRail(
-                            items = state.recentPositiveMovies,
-                            isChannelRestricted = isChannelRestricted,
-                            onCardClick = { previewChannelId = it.channel.id },
-                            onFavoriteClick = { onToggleFavorite(it) },
-                            onOpenReviewsHub = onOpenReviewsHub
-                        )
-                    }
-                }
-
-                // 4. Latest Movie & Series Releases Radar (Legal trailers & Where to Stream)
-                if (state.releaseRadarItems.isNotEmpty()) {
-                    item(
-                        key = "home_release_radar_item",
-                        span = { GridItemSpan(columns) },
-                        contentType = "carousel"
-                    ) {
-                        HomeReleaseRadarCarousel(
-                            items = state.releaseRadarItems,
-                            onPlayLinkedChannel = { streamId ->
-                                state.allChannels.firstOrNull { it.channel.id == streamId }?.let {
-                                    onWatchChannel(it.channel)
-                                }
-                            },
-                            onOpenReviewsHub = onOpenReviewsHub
-                        )
-                    }
-                }
-
-                // 5. Study Groups & Open University Courses (MIT OCW, IIT NPTEL, NASA+)
-                if (state.studyGroups.isNotEmpty() || state.openStudyCourses.isNotEmpty()) {
-                    item(
-                        key = "home_study_groups_courses_item",
-                        span = { GridItemSpan(columns) },
-                        contentType = "carousel"
-                    ) {
-                        HomeStudyAndCoursesRail(
-                            studyGroups = state.studyGroups,
-                            openCourses = state.openStudyCourses,
-                            onSelectStudyGroup = onSelectStudyGroup,
-                            onPlayCourse = { onWatchChannel(it) },
-                            onOpenStudyLounge = onOpenStudyGroups
-                        )
-                    }
-                }
-
-                // 6. Verified Live TV: Nepali, Hindi & English (instant 1-tap language switch)
-                if (showLiveTv && state.verifiedRegionalLiveTv.isNotEmpty()) {
-                    val filteredHomeLive = state.verifiedRegionalLiveTv.filter { item ->
-                        when (selectedHomeLiveLang) {
-                            "NP" -> item.channel.countryCode.equals("np", true) ||
-                                item.channel.language.contains("Nepali", true) ||
-                                item.channel.genresCsv.contains("Nepali", true)
-                            "HI" -> item.channel.countryCode.equals("in", true) &&
-                                (item.channel.language.contains("Hindi", true) || !item.channel.language.equals("English", true))
-                            "EN" -> item.channel.countryCode.lowercase() in setOf("gb", "us", "ca", "au") ||
-                                item.channel.language.contains("English", true)
-                            else -> true
-                        }
-                    }.ifEmpty { state.verifiedRegionalLiveTv }
-                    item(
-                        key = "home_verified_live_tv_item",
-                        span = { GridItemSpan(columns) },
-                        contentType = "carousel"
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SliderSectionHeader(
-                                title = "Live TV • Nepali, Hindi & English",
-                                actionLabel = "Live TV Grid",
-                                onActionClick = { onSelectHomeSection(HomeSection.LIVE_TV) },
-                                actionTag = "see_all_home_regional_live"
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                val langTabs = listOf(
-                                    "ALL" to "All (${state.verifiedRegionalLiveTv.size})",
-                                    "NP" to "Nepali",
-                                    "HI" to "Hindi",
-                                    "EN" to "English"
-                                )
-                                items(langTabs, key = { "home_live_lang_${it.first}" }) { (code, label) ->
-                                    FilterChip(
-                                        selected = selectedHomeLiveLang == code,
-                                        onClick = { selectedHomeLiveLang = code },
-                                        label = { Text(label) },
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("home_live_lang_${code.lowercase()}")
-                                    )
-                                }
-                            }
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(
-                                    items = filteredHomeLive.take(16),
-                                    key = { "home_live_${it.channel.id}" },
-                                    contentType = { "live_card" }
-                                ) { item ->
-                                    LiveSportsProgramCard(
-                                        item = item,
-                                        isRestricted = isChannelRestricted(item.channel),
-                                        onWatchLive = { onWatchChannel(item.channel) },
-                                        onFavoriteClick = { onToggleFavorite(item.channel) },
-                                        isReminded = item.channel.id in state.preferences.reminderChannelIds,
-                                        onToggleReminder = { onToggleLiveReminder(item.channel.id) },
-                                        modifier = Modifier.width(284.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 7. Trending Community Reviews Preview -> Opens Movie Reviews Hub
-                if (state.communityReviews.isNotEmpty()) {
-                    item(
-                        key = "home_community_reviews_preview_item",
-                        span = { GridItemSpan(columns) },
-                        contentType = "carousel"
-                    ) {
-                        HomeReviewsPreviewRail(
-                            reviews = state.communityReviews,
-                            onOpenReviewsHub = onOpenReviewsHub,
-                            onVoteHelpful = onVoteHelpfulReview
-                        )
-                    }
-                }
-
-                // 7B. Top-Rated Recent & Trending Carousel (Balanced Nepali / Hindi / English)
-                val homeTrendingPool = state.topRatedTrendingBalanced
-                    .ifEmpty { state.topLatestContent }
-                    .ifEmpty { vodRailItems }
-                    .filter {
-                        (isAllCategory || GenreCatalog.matchesGenre(it.channel, selectedCategory)) &&
-                            DiscoveryHelpers.matchesAudience(it.channel, selectedAudienceFilter) &&
-                            selectedEra.matches(it.channel.releaseYear, it.channel.name, it.channel.description, it.channel.genresCsv)
-                    }
-                if (homeTrendingPool.isNotEmpty() && selectedViewerType != ViewerExperienceType.AUDIO_PODCASTS) {
-                    item(
-                        key = "home_top_rated_trending_item",
-                        span = { GridItemSpan(columns) },
-                        contentType = "carousel"
-                    ) {
-                        HomeTopRatedTrendingCarousel(
-                            items = homeTrendingPool,
-                            isChannelRestricted = isChannelRestricted,
-                            onCardClick = { previewChannelId = it.channel.id },
-                            onFavoriteClick = { onToggleFavorite(it) },
-                            onSeeAllClick = { filtered ->
-                                openExplorer("Top-Rated Recent & Trending", filtered, null)
-                            }
-                        )
-                    }
-                }
-
-                // 8. Thriller, Mystery & Acclaimed Series + Critics' Top Picks
-                val homeThrillerSeries = state.thrillerSeriesGroups
-                    .ifEmpty { filteredSeriesGroups }
-                if (showSeries && homeThrillerSeries.isNotEmpty()) {
-                    item(
-                        key = "home_thriller_series_item",
-                        span = { GridItemSpan(columns) },
-                        contentType = "carousel"
-                    ) {
-                        HomeThrillerSeriesRail(
-                            seriesGroups = homeThrillerSeries,
-                            onSelectSeries = { group -> selectedSeries = group },
-                            onSeeAllClick = { onSelectHomeSection(HomeSection.SERIES) }
-                        )
-                    }
-                }
-
-                if (showCinema && state.curatedTrendingMovies.isNotEmpty()) {
-                    item(
-                        key = "home_curated_picks_item",
-                        span = { GridItemSpan(columns) },
-                        contentType = "carousel"
-                    ) {
-                        HomeCuratedPicksRail(
-                            movies = state.curatedTrendingMovies,
-                            onPlayLinkedChannel = { channelId ->
-                                state.allChannels.firstOrNull { it.channel.id == channelId }?.let { match ->
-                                    previewChannelId = match.channel.id
-                                }
-                            },
-                            onSeeAllClick = onOpenMovieSearch
-                        )
-                    }
-                }
-
-                // 6. Clean Collapsible Viewer Type + Filter & Mood Control Strip
-                item(
-                    key = "home_viewer_type_and_filters",
-                    span = { GridItemSpan(columns) },
-                    contentType = "filter_strip"
-                ) {
-                    val activeFilterCount = listOf(
-                        selectedViewerType != ViewerExperienceType.ALL,
-                        selectedAudienceFilter != AudienceRegionFilter.ALL,
-                        selectedEra != DecadeEraFilter.ALL,
-                        !isAllCategory
-                    ).count { it }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                onClick = { showHomeFiltersExpanded = !showHomeFiltersExpanded },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (showHomeFiltersExpanded || activeFilterCount > 0) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                border = BorderStroke(
-                                    0.75.dp,
-                                    if (showHomeFiltersExpanded || activeFilterCount > 0) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                                    } else {
-                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                                    }
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("home_toggle_filters_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.FilterList,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = if (activeFilterCount > 0) {
-                                                "Filter & Mood ($activeFilterCount active)"
-                                            } else {
-                                                "Filter & Mood • ${state.allChannels.size} titles"
-                                            },
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = if (showHomeFiltersExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                        contentDescription = if (showHomeFiltersExpanded) "Collapse filters" else "Expand filters",
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                onClick = onEnterKidsCorner,
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("home_enter_kids_corner_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ChildCare,
-                                        contentDescription = "Open PIN-Protected Kids Corner",
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "Kids (PIN)",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                            }
-                        }
-
-                        AnimatedVisibility(visible = showHomeFiltersExpanded) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    items(ViewerExperienceType.entries, key = { it.name }) { viewerType ->
-                                        val selected = selectedViewerType == viewerType
-                                        val typeIcon = when (viewerType) {
-                                            ViewerExperienceType.ALL -> Icons.Default.AutoAwesome
-                                            ViewerExperienceType.CINEMA_BUFF -> Icons.Default.Movie
-                                            ViewerExperienceType.LIVE_TV_NEWS -> Icons.Default.LiveTv
-                                            ViewerExperienceType.SPORTS_FAN -> Icons.Default.SportsCricket
-                                            ViewerExperienceType.KIDS_FAMILY -> Icons.Default.ChildCare
-                                            ViewerExperienceType.AUDIO_PODCASTS -> Icons.Default.Radio
-                                            ViewerExperienceType.RETRO_90S -> Icons.Default.History
-                                            ViewerExperienceType.BINGE_SERIES -> Icons.Default.VideoLibrary
-                                            ViewerExperienceType.STORY_NIGHT -> Icons.Default.AutoStories
-                                        }
-                                        Surface(
-                                            onClick = {
-                                                selectedViewerType = viewerType
-                                                if (viewerType == ViewerExperienceType.RETRO_90S && selectedEra == DecadeEraFilter.ALL) {
-                                                    onSelectDecadeEra(DecadeEraFilter.ERA_90S)
-                                                } else if (viewerType != ViewerExperienceType.RETRO_90S && selectedEra != DecadeEraFilter.ALL) {
-                                                    onSelectDecadeEra(DecadeEraFilter.ALL)
-                                                }
-                                            },
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHigh
-                                            },
-                                            border = BorderStroke(
-                                                width = if (selected) 1.dp else 0.75.dp,
-                                                color = if (selected) {
-                                                    MaterialTheme.colorScheme.primary
-                                                } else {
-                                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                                                }
-                                            ),
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("viewer_type_${viewerType.name.lowercase()}")
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = typeIcon,
-                                                    contentDescription = null,
-                                                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Column {
-                                                    Text(
-                                                        text = viewerType.label,
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                                                    )
-                                                    Text(
-                                                        text = viewerType.actionHint,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = if (selected) {
-                                                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                                                        } else {
-                                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    LazyRow(
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(start = 16.dp, end = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        items(AudienceRegionFilter.entries, key = { "aud_${it.name}" }) { audience ->
-                                            FilterChip(
-                                                selected = selectedAudienceFilter == audience,
-                                                onClick = { selectedAudienceFilter = audience },
-                                                label = { Text(audience.label) },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
-                                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondary
-                                                ),
-                                                modifier = Modifier.testTag("audience_filter_${audience.name.lowercase()}")
-                                            )
-                                        }
-                                        items(
-                                            DecadeEraFilter.entries.filter { it != DecadeEraFilter.ALL },
-                                            key = { "era_${it.name}" }
-                                        ) { era ->
-                                            val eraSelected = selectedEra == era
-                                            FilterChip(
-                                                selected = eraSelected,
-                                                onClick = {
-                                                    onSelectDecadeEra(if (eraSelected) DecadeEraFilter.ALL else era)
-                                                },
-                                                label = { Text(era.badge) },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                                ),
-                                                modifier = Modifier.testTag("era_filter_${era.name.lowercase()}")
-                                            )
-                                        }
-                                        items(state.categories.take(6), key = { "cat_$it" }) { cat ->
-                                            if (!cat.equals("All", true)) {
-                                                val catSelected = selectedCategory.equals(cat, true)
-                                                FilterChip(
-                                                    selected = catSelected,
-                                                    onClick = {
-                                                        onSelectCategory(if (catSelected) "All" else cat)
-                                                    },
-                                                    label = { Text(cat) },
-                                                    colors = FilterChipDefaults.filterChipColors(
-                                                        selectedContainerColor = MaterialTheme.colorScheme.tertiary,
-                                                        selectedLabelColor = MaterialTheme.colorScheme.onTertiary
-                                                    )
-                                                )
-                                            }
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = { showGenrePickerSheet = true },
-                                        modifier = Modifier
-                                            .padding(end = 6.dp)
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("open_genre_picker_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Tune,
-                                            contentDescription = "Personalize Genres",
-                                            tint = if (state.preferredGenres.isNotEmpty()) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (selectedViewerType != ViewerExperienceType.ALL) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${selectedViewerType.label} Experience",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = selectedViewerType.tagline,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Spacer(Modifier.width(8.dp))
-                                    Button(
-                                        onClick = {
-                                            when (selectedViewerType) {
-                                                ViewerExperienceType.CINEMA_BUFF -> onSelectHomeSection(HomeSection.MOVIES)
-                                                ViewerExperienceType.LIVE_TV_NEWS -> onSelectHomeSection(HomeSection.LIVE_TV)
-                                                ViewerExperienceType.SPORTS_FAN -> onSelectHomeSection(HomeSection.SPORTS)
-                                                ViewerExperienceType.KIDS_FAMILY -> onSelectHomeSection(HomeSection.CARTOONS_KIDS)
-                                                ViewerExperienceType.AUDIO_PODCASTS -> onSelectHomeSection(HomeSection.AUDIO_HUB)
-                                                ViewerExperienceType.RETRO_90S -> onSelectHomeSection(HomeSection.MOVIES)
-                                                ViewerExperienceType.BINGE_SERIES -> onSelectHomeSection(HomeSection.SERIES)
-                                                ViewerExperienceType.STORY_NIGHT -> onSelectHomeSection(HomeSection.STORIES)
-                                                ViewerExperienceType.ALL -> Unit
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                    ) {
-                                        Text("Open ${selectedViewerType.actionHint}", style = MaterialTheme.typography.labelMedium)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 0. Selected Era Showcase (appears immediately when 90s / 2000s / Classic Vault is tapped)
-                if (selectedEra != DecadeEraFilter.ALL && eraFocusedItems.isNotEmpty()) {
-                    item(span = { GridItemSpan(columns) }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SliderSectionHeader(
-                                title = "${selectedEra.label} Picks (${eraFocusedItems.size})",
-                                actionLabel = "See all",
-                                onActionClick = { openExplorer("${selectedEra.label} Picks", eraFocusedItems, null) },
-                                actionTag = "see_all_era_picks"
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(eraFocusedItems.take(18), key = { "era_${it.channel.id}" }) { item ->
-                                    VodPosterCard(
-                                        item = item,
-                                        isRestricted = isChannelRestricted(item.channel),
-                                        onClick = { previewChannelId = item.channel.id },
-                                        onFavoriteClick = { onToggleFavorite(item.channel) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 1. Continue Watching Horizontal Slider (only on unfiltered Home)
-                if (isAllCategory && selectedViewerType == ViewerExperienceType.ALL && state.continueWatching.isNotEmpty()) {
-                    item(span = { GridItemSpan(columns) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SliderSectionHeader(
                                 title = "Continue Watching",
-                                actionLabel = "See all",
+                                actionLabel = "History",
                                 onActionClick = onOpenFavorites,
                                 actionTag = "see_all_continue_watching"
                             )
@@ -1613,26 +956,116 @@ fun HomeScreen(
                     }
                 }
 
-                // 2. Critics' Choice & High-Demand Cinema Spotlight
-                if (showCinema && trendingWideItems.isNotEmpty()) {
-                    item(span = { GridItemSpan(columns) }) {
+                // 3. Compact Quick Destination Bar (one clean row — zero stacked widget clutter)
+                item(
+                    key = "home_quick_hub_bar_item",
+                    span = { GridItemSpan(columns) },
+                    contentType = "quick_hub"
+                ) {
+                    val npLiveCount = state.liveTvCountryCounts["np"] ?: state.liveTvCountryCounts["NP"] ?: 0
+                    val inLiveCount = state.liveTvCountryCounts["in"] ?: state.liveTvCountryCounts["IN"] ?: 0
+                    HomeDailyHabitQuickBar(
+                        nepaliLiveCount = npLiveCount,
+                        indiaLiveCount = inLiveCount,
+                        onLiveTvClick = { onSelectHomeSection(HomeSection.LIVE_TV) },
+                        onNightStoriesClick = { onSelectHomeSection(HomeSection.STORIES) },
+                        onKidsCornerClick = onEnterKidsCorner,
+                        onSportsNewsClick = onOpenSportsAndNews
+                    )
+                }
+
+                // 4. Top 10 Movies Today (strictly deduplicated against Hero — zero repeats!)
+                val top10Pool = (state.recentPositiveMovies + state.topRatedTrendingBalanced + vodRailItems)
+                    .distinctBy { it.channel.id }
+                    .filter {
+                        it.channel.id !in heroIds &&
+                            it.channel.contentType != ContentSourceType.LIVE_TV &&
+                            !it.channel.contentType.isAudioOnly &&
+                            !it.channel.category.contains("News", true) &&
+                            !it.channel.category.contains("Study", true) &&
+                            !it.channel.category.contains("Science", true) &&
+                            !it.channel.name.contains("NASA", true) &&
+                            !it.channel.name.contains("Trailer", true)
+                    }
+                val top10Source = top10Pool.take(10)
+                val top10Ids = top10Source.map { it.channel.id }.toSet()
+                if (top10Source.size >= 3) {
+                    item(
+                        key = "home_top10_ranked_item",
+                        span = { GridItemSpan(columns) },
+                        contentType = "carousel"
+                    ) {
+                        HomeTop10RankedRail(
+                            items = top10Source,
+                            onCardClick = { previewChannelId = it.channel.id },
+                            onSeeAllClick = { onSelectHomeSection(HomeSection.MOVIES) }
+                        )
+                    }
+                }
+
+                // 5. Live TV Now (ONE unified Live TV shelf with 1-tap All/NP/HI/EN switch)
+                if (state.verifiedRegionalLiveTv.isNotEmpty()) {
+                    val filteredHomeLive = state.verifiedRegionalLiveTv.filter { item ->
+                        when (selectedHomeLiveLang) {
+                            "NP" -> item.channel.countryCode.equals("np", true) ||
+                                item.channel.language.contains("Nepali", true)
+                            "HI" -> item.channel.countryCode.equals("in", true) &&
+                                !item.channel.language.equals("English", true)
+                            "EN" -> item.channel.countryCode.lowercase() in setOf("gb", "us", "ca", "au") ||
+                                item.channel.language.contains("English", true)
+                            else -> true
+                        }
+                    }.ifEmpty { state.verifiedRegionalLiveTv }
+                    item(
+                        key = "home_verified_live_tv_item",
+                        span = { GridItemSpan(columns) },
+                        contentType = "carousel"
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SliderSectionHeader(
-                                title = if (isAllCategory) "Critics' Choice Cinema" else "$selectedCategory Spotlight",
-                                actionLabel = "Movies Grid",
-                                onActionClick = { onSelectHomeSection(HomeSection.MOVIES) },
-                                actionTag = "see_all_spotlight"
+                                title = "Live TV Now",
+                                actionLabel = "Full Guide",
+                                onActionClick = { onSelectHomeSection(HomeSection.LIVE_TV) },
+                                actionTag = "see_all_home_regional_live"
                             )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val langTabs = listOf(
+                                    "ALL" to "All",
+                                    "NP" to "Nepali",
+                                    "HI" to "Hindi",
+                                    "EN" to "English"
+                                )
+                                items(langTabs, key = { "home_live_lang_${it.first}" }) { (code, label) ->
+                                    FilterChip(
+                                        selected = selectedHomeLiveLang == code,
+                                        onClick = { selectedHomeLiveLang = code },
+                                        label = { Text(label) },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("home_live_lang_${code.lowercase()}")
+                                    )
+                                }
+                            }
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(trendingWideItems, key = { "wide_${it.channel.id}" }) { item ->
-                                    CinemaWideSliderCard(
+                                items(
+                                    items = filteredHomeLive.take(14),
+                                    key = { "home_live_${it.channel.id}" },
+                                    contentType = { "live_card" }
+                                ) { item ->
+                                    LiveSportsProgramCard(
                                         item = item,
                                         isRestricted = isChannelRestricted(item.channel),
-                                        onClick = { previewChannelId = item.channel.id },
-                                        onFavoriteClick = { onToggleFavorite(item.channel) }
+                                        onWatchLive = { onWatchChannel(item.channel) },
+                                        onFavoriteClick = { onToggleFavorite(item.channel) },
+                                        isReminded = item.channel.id in state.preferences.reminderChannelIds,
+                                        onToggleReminder = { onToggleLiveReminder(item.channel.id) },
+                                        modifier = Modifier.width(284.dp)
                                     )
                                 }
                             }
@@ -1640,13 +1073,20 @@ fun HomeScreen(
                     }
                 }
 
-                // 3. Sequential Series & Multi-Episode Sagas
-                if (showSeries && filteredSeriesGroups.isNotEmpty()) {
-                    item(span = { GridItemSpan(columns) }) {
+                // 6. Series & Playlists (ONE clean shelf — 1 card per show, never raw episode spam)
+                val mainSeriesShows = filteredSeriesGroups.filter {
+                    it.seriesKind != "LEARNING_TRACK" && it.seriesKind != "KIDS_SERIES"
+                }.ifEmpty { filteredSeriesGroups }
+                if (mainSeriesShows.isNotEmpty()) {
+                    item(
+                        key = "home_series_playlists_item",
+                        span = { GridItemSpan(columns) },
+                        contentType = "carousel"
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SliderSectionHeader(
-                                title = "Series & Sagas",
-                                actionLabel = "See all",
+                                title = "Series & Playlists",
+                                actionLabel = "All Series (${state.seriesGroups.size})",
                                 onActionClick = { onSelectHomeSection(HomeSection.SERIES) },
                                 actionTag = "see_all_series"
                             )
@@ -1654,7 +1094,7 @@ fun HomeScreen(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(filteredSeriesGroups.take(14), key = { it.seriesId }) { series ->
+                                items(mainSeriesShows.take(14), key = { it.seriesId }) { series ->
                                     SeriesCollectionCard(
                                         series = series,
                                         onClick = { selectedSeries = series }
@@ -1665,66 +1105,25 @@ fun HomeScreen(
                     }
                 }
 
-                // 4. Live Sports & Matchday Programs
-                if (isAllCategory && showSports && state.sportsChannels.isNotEmpty()) {
-                    item(span = { GridItemSpan(columns) }) {
+                // 7. Short Films (7–35 min, strictly separate from 60s Reels & full movies)
+                val dedupedShorts = shortFilmsItems.filter { it.channel.id !in heroIds && it.channel.id !in top10Ids }
+                if (dedupedShorts.isNotEmpty()) {
+                    item(
+                        key = "home_short_films_shelf",
+                        span = { GridItemSpan(columns) }
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SliderSectionHeader(
-                                title = "Live Sports Arena",
-                                actionLabel = "See all",
-                                onActionClick = { onSelectHomeSection(HomeSection.SPORTS) },
-                                actionTag = "see_all_sports"
+                                title = "Short Films • 7–35 min",
+                                actionLabel = "See all (${dedupedShorts.size})",
+                                onActionClick = { openExplorer("Short Films (7–35 min)", dedupedShorts, "Short Film") },
+                                actionTag = "see_all_short_films"
                             )
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(state.sportsChannels.take(14), key = { "front_sport_${it.channel.id}" }) { item ->
-                                    LiveSportsProgramCard(
-                                        item = item,
-                                        isRestricted = isChannelRestricted(item.channel),
-                                        onWatchLive = { onWatchChannel(item.channel) },
-                                        onFavoriteClick = { onToggleFavorite(item.channel) },
-                                        isReminded = item.channel.id in state.preferences.reminderChannelIds,
-                                        onToggleReminder = { onToggleLiveReminder(item.channel.id) },
-                                        modifier = Modifier.width(304.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Sponsored Native Feed Card (AdMob Native Wrapper - never shown on Kids or Story views)
-                if (nativeAds.isNotEmpty() &&
-                    selectedViewerType != ViewerExperienceType.KIDS_FAMILY &&
-                    selectedViewerType != ViewerExperienceType.STORY_NIGHT &&
-                    !StreamMonetizationClassifier.isAdFreePassActive(state.preferences.adFreePassExpiryMs)
-                ) {
-                    item(span = { GridItemSpan(columns) }) {
-                        NativeAdFeedCard(
-                            nativeAd = nativeAds.firstOrNull(),
-                            isAdFreePassActive = false,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-                    }
-                }
-
-                // 5. Hindi Cinema & Series + Popular Movies
-                if (isAllCategory && showCinema && hindiCinemaItems.isNotEmpty()) {
-                    item(span = { GridItemSpan(columns) }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SliderSectionHeader(
-                                title = "Hindi Cinema & Hits",
-                                actionLabel = "See all",
-                                onActionClick = { onSelectHomeSection(HomeSection.HINDI_CINEMA) },
-                                actionTag = "see_all_hindi"
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(hindiCinemaItems.take(16), key = { "hi_${it.channel.id}" }) { item ->
+                                items(dedupedShorts.take(12), key = { "short_film_${it.channel.id}" }) { item ->
                                     CinemaWideSliderCard(
                                         item = item,
                                         isRestricted = isChannelRestricted(item.channel),
@@ -1737,73 +1136,26 @@ fun HomeScreen(
                     }
                 }
 
-                if (showCinema && vodRailItems.isNotEmpty()) {
-                    item(span = { GridItemSpan(columns) }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SliderSectionHeader(
-                                title = if (isAllCategory) "Popular Movies (${vodRailItems.size})" else "$selectedCategory Movies",
-                                actionLabel = "See all",
-                                onActionClick = { onSelectHomeSection(HomeSection.MOVIES) },
-                                actionTag = "see_all_movies"
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(vodRailItems.take(18), key = { it.channel.id }) { item ->
-                                    VodPosterCard(
-                                        item = item,
-                                        isRestricted = isChannelRestricted(item.channel),
-                                        onClick = { previewChannelId = item.channel.id },
-                                        onFavoriteClick = { onToggleFavorite(item.channel) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Cinema Lover Extra Collections (only when Cinema Lover viewer mode is selected)
-                if (selectedViewerType == ViewerExperienceType.CINEMA_BUFF) {
-                    if (mysteryCrimeItems.isNotEmpty()) {
-                        item(span = { GridItemSpan(columns) }) {
+                // 8. History & Early Cinema strictly ordered Oldest → Latest
+                if (historyChronologicalItems.isNotEmpty()) {
+                    val cleanHistory = historyChronologicalItems.filter { it.channel.id !in heroIds && it.channel.id !in top10Ids }
+                    if (cleanHistory.isNotEmpty()) {
+                        item(
+                            key = "home_history_chronological_shelf",
+                            span = { GridItemSpan(columns) }
+                        ) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 SliderSectionHeader(
-                                    title = "Mystery, Crime & Thrillers",
-                                    actionLabel = "See all (${mysteryCrimeItems.size})",
-                                    onActionClick = { onSelectHomeSection(HomeSection.MYSTERY_CRIME) },
-                                    actionTag = "see_all_mystery"
+                                    title = "History & Early Cinema • Oldest → Latest",
+                                    actionLabel = "All (${cleanHistory.size})",
+                                    onActionClick = { openExplorer("History & Early Cinema (Oldest → Latest)", cleanHistory, "History") },
+                                    actionTag = "see_all_history_chronological"
                                 )
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    items(mysteryCrimeItems.take(14), key = { "mys_${it.channel.id}" }) { item ->
-                                        VodPosterCard(
-                                            item = item,
-                                            isRestricted = isChannelRestricted(item.channel),
-                                            onClick = { previewChannelId = item.channel.id },
-                                            onFavoriteClick = { onToggleFavorite(item.channel) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (documentarySciFiItems.isNotEmpty()) {
-                        item(span = { GridItemSpan(columns) }) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SliderSectionHeader(
-                                    title = "Acclaimed Docs & Sci-Fi",
-                                    actionLabel = "See all (${documentarySciFiItems.size})",
-                                    onActionClick = { onSelectHomeSection(HomeSection.DOCS_SCIFI) },
-                                    actionTag = "see_all_docs"
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    items(documentarySciFiItems.take(14), key = { "doc_${it.channel.id}" }) { item ->
+                                    items(cleanHistory.take(14), key = { "hist_chr_${it.channel.id}" }) { item ->
                                         CinemaWideSliderCard(
                                             item = item,
                                             isRestricted = isChannelRestricted(item.channel),
@@ -1815,78 +1167,30 @@ fun HomeScreen(
                             }
                         }
                     }
-                    if (romanceDramaItems.isNotEmpty()) {
-                        item(span = { GridItemSpan(columns) }) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SliderSectionHeader(
-                                    title = "Love, Romance & Drama",
-                                    actionLabel = "See all (${romanceDramaItems.size})",
-                                    onActionClick = { openExplorer("Love, Romance & Drama", romanceDramaItems, "Romance") },
-                                    actionTag = "see_all_romance"
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    items(romanceDramaItems.take(14), key = { "rom_${it.channel.id}" }) { item ->
-                                        VodPosterCard(
-                                            item = item,
-                                            isRestricted = isChannelRestricted(item.channel),
-                                            onClick = { previewChannelId = item.channel.id },
-                                            onFavoriteClick = { onToggleFavorite(item.channel) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (horrorVaultItems.isNotEmpty()) {
-                        item(span = { GridItemSpan(columns) }) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SliderSectionHeader(
-                                    title = "Horror & Midnight Vault",
-                                    actionLabel = "See all (${horrorVaultItems.size})",
-                                    onActionClick = { openExplorer("Horror & Midnight Vault", horrorVaultItems, "Horror") },
-                                    actionTag = "see_all_horror"
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    items(horrorVaultItems.take(14), key = { "hor_${it.channel.id}" }) { item ->
-                                        VodPosterCard(
-                                            item = item,
-                                            isRestricted = isChannelRestricted(item.channel),
-                                            onClick = { previewChannelId = item.channel.id },
-                                            onFavoriteClick = { onToggleFavorite(item.channel) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
 
-                // 6. Cartoons & Family Comedy (Motu Patlu, Mr. Bean, Popeye, Golden Animation)
-                if (isAllCategory && showKids && cartoonRailItems.isNotEmpty()) {
-                    item(span = { GridItemSpan(columns) }) {
+                // 9. Kids Shows, Step-Wise Learning Tracks & Night Stories (1 clean row each)
+                val kidsShows = state.seriesGroups.filter { it.seriesKind == "KIDS_SERIES" }
+                if (kidsShows.isNotEmpty()) {
+                    item(
+                        key = "home_kids_shows_shelf",
+                        span = { GridItemSpan(columns) }
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SliderSectionHeader(
-                                title = "Kids, Cartoons & Comedy",
-                                actionLabel = "See all (${cartoonRailItems.size})",
-                                onActionClick = { onSelectHomeSection(HomeSection.CARTOONS_KIDS) },
+                                title = "Kids Corner • Official Shows",
+                                actionLabel = "Open Kids",
+                                onActionClick = onEnterKidsCorner,
                                 actionTag = "see_all_cartoons"
                             )
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(cartoonRailItems.take(16), key = { "toon_${it.channel.id}" }) { item ->
-                                    CinemaWideSliderCard(
-                                        item = item,
-                                        isRestricted = isChannelRestricted(item.channel),
-                                        onClick = { previewChannelId = item.channel.id },
-                                        onFavoriteClick = { onToggleFavorite(item.channel) }
+                                items(kidsShows.take(10), key = { "kids_show_${it.seriesId}" }) { series ->
+                                    SeriesCollectionCard(
+                                        series = series,
+                                        onClick = { selectedSeries = series }
                                     )
                                 }
                             }
@@ -1894,175 +1198,54 @@ fun HomeScreen(
                     }
                 }
 
-                // 7. Audio Gateway: FM Radio by Country + Podcasts by Topic (1-Tap Deep Entry)
-                if (isAllCategory && showAudio && (state.radioChannels.isNotEmpty() || state.podcastEpisodeChannels.isNotEmpty())) {
-                    item(span = { GridItemSpan(columns) }) {
+                val learningTracks = state.seriesGroups.filter { it.seriesKind == "LEARNING_TRACK" }
+                if (learningTracks.isNotEmpty()) {
+                    item(
+                        key = "home_learning_tracks_shelf",
+                        span = { GridItemSpan(columns) }
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SliderSectionHeader(
-                                title = "Radio FM by Country & Topic Podcasts",
-                                actionLabel = "Open Audio Hub",
-                                onActionClick = {
-                                    audioMode = AudioHubMode.ALL
-                                    onSelectHomeSection(HomeSection.AUDIO_HUB)
-                                },
-                                actionTag = "see_all_audio_hub"
+                                title = "Step-Wise Learning Tracks",
+                                actionLabel = "Study Lounge",
+                                onActionClick = onOpenStudyGroups,
+                                actionTag = "see_all_learning_tracks"
                             )
-                            // Direct Country Jump Chips for Radio FM
-                            if (state.radioCountryBuckets.isNotEmpty()) {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    items(state.radioCountryBuckets.take(10), key = { "home_rc_${it.countryCode}" }) { bucket ->
-                                        FilterChip(
-                                            selected = false,
-                                            onClick = {
-                                                selectedRadioCountry = bucket.countryCode
-                                                audioMode = AudioHubMode.RADIO_FM
-                                                onSelectHomeSection(HomeSection.AUDIO_HUB)
-                                            },
-                                            label = { Text("${bucket.flagEmoji} ${bucket.displayName} FM (${bucket.stationCount})") }
-                                        )
-                                    }
-                                }
-                            }
-                            // Direct Topic Jump Chips for Podcasts
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(
-                                    PodcastTopicCategory.entries.filter { it != PodcastTopicCategory.ALL },
-                                    key = { "home_pt_${it.name}" }
-                                ) { topic ->
-                                    val count = state.podcastTopicCounts[topic] ?: 0
-                                    FilterChip(
-                                        selected = false,
-                                        onClick = {
-                                            onClearSelectedPodcastShow()
-                                            selectedPodcastTopic = topic
-                                            audioMode = AudioHubMode.PODCASTS
-                                            onSelectHomeSection(HomeSection.AUDIO_HUB)
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Default.Podcasts,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        },
-                                        label = { Text("${topic.shortLabel} ($count)") }
+                                items(learningTracks, key = { "track_${it.seriesId}" }) { series ->
+                                    SeriesCollectionCard(
+                                        series = series,
+                                        onClick = { selectedSeries = series }
                                     )
-                                }
-                            }
-                            if (state.radioChannels.isNotEmpty()) {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    items(state.radioChannels.take(10), key = { "front_radio_${it.channel.id}" }) { item ->
-                                        AudioStationTileCard(
-                                            item = item,
-                                            onPlay = { onWatchChannel(item.channel) },
-                                            onToggleFavorite = { onToggleFavorite(item.channel) },
-                                            modifier = Modifier.width(184.dp)
-                                        )
-                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // 7B. Multilingual Stories & Daily Night Sanctuary (Hindi, English & Nepali)
-                if (isAllCategory && showStories) {
-                    item(span = { GridItemSpan(columns) }) {
+                if (showStories) {
+                    item(
+                        key = "home_night_stories_compact_shelf",
+                        span = { GridItemSpan(columns) }
+                    ) {
                         val dailyNightStory = remember { StoryCatalog.selectDailyNightStory() }
                         val frontStoryShowcase = remember(dailyNightStory) {
                             (listOf(dailyNightStory) +
-                                StoryCatalog.filterStories(StoryLanguage.HINDI, StoryAudience.DAILY_NIGHT).take(1) +
                                 StoryCatalog.filterStories(StoryLanguage.NEPALI, StoryAudience.DAILY_NIGHT).take(1) +
-                                StoryCatalog.filterStories(StoryLanguage.HINDI, StoryAudience.KIDS).take(1) +
-                                StoryCatalog.filterStories(StoryLanguage.NEPALI, StoryAudience.KIDS).take(1) +
-                                StoryCatalog.filterStories(StoryLanguage.ENGLISH, StoryAudience.KIDS).take(1) +
-                                StoryCatalog.filterStories(StoryLanguage.HINDI, StoryAudience.GENERAL).take(1) +
-                                StoryCatalog.filterStories(StoryLanguage.NEPALI, StoryAudience.GENERAL).take(1) +
-                                StoryCatalog.filterStories(StoryLanguage.ENGLISH, StoryAudience.GENERAL).take(1))
+                                StoryCatalog.filterStories(StoryLanguage.HINDI, StoryAudience.DAILY_NIGHT).take(1) +
+                                StoryCatalog.filterStories(StoryLanguage.ENGLISH, StoryAudience.KIDS).take(1))
                                 .distinctBy { it.id }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SliderSectionHeader(
-                                title = "Stories & Daily Night Tales",
+                                title = "Bedtime & Night Stories",
                                 actionLabel = "Stories Hub (${StoryCatalog.allStories.size})",
                                 onActionClick = { onSelectHomeSection(HomeSection.STORIES) },
                                 actionTag = "see_all_stories"
                             )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                item {
-                                    FilterChip(
-                                        selected = false,
-                                        onClick = {
-                                            selectedStoryLanguage = StoryLanguage.ALL
-                                            selectedStoryAudience = StoryAudience.DAILY_NIGHT
-                                            autoStartStoryAudio = false
-                                            activeStory = dailyNightStory
-                                        },
-                                        label = { Text("🌙 Tonight's Night Story") },
-                                        modifier = Modifier.testTag("front_tonight_story_chip")
-                                    )
-                                }
-                                item {
-                                    FilterChip(
-                                        selected = false,
-                                        onClick = {
-                                            selectedStoryLanguage = StoryLanguage.HINDI
-                                            selectedStoryAudience = StoryAudience.ALL
-                                            onSelectHomeSection(HomeSection.STORIES)
-                                        },
-                                        label = { Text("🇮🇳 Hindi Stories") },
-                                        modifier = Modifier.testTag("front_hindi_stories_chip")
-                                    )
-                                }
-                                item {
-                                    FilterChip(
-                                        selected = false,
-                                        onClick = {
-                                            selectedStoryLanguage = StoryLanguage.NEPALI
-                                            selectedStoryAudience = StoryAudience.ALL
-                                            onSelectHomeSection(HomeSection.STORIES)
-                                        },
-                                        label = { Text("🇳🇵 Nepali Stories") },
-                                        modifier = Modifier.testTag("front_nepali_stories_chip")
-                                    )
-                                }
-                                item {
-                                    FilterChip(
-                                        selected = false,
-                                        onClick = {
-                                            selectedStoryLanguage = StoryLanguage.ENGLISH
-                                            selectedStoryAudience = StoryAudience.ALL
-                                            onSelectHomeSection(HomeSection.STORIES)
-                                        },
-                                        label = { Text("🇬🇧 English Stories") },
-                                        modifier = Modifier.testTag("front_english_stories_chip")
-                                    )
-                                }
-                                item {
-                                    FilterChip(
-                                        selected = false,
-                                        onClick = {
-                                            selectedStoryLanguage = StoryLanguage.ALL
-                                            selectedStoryAudience = StoryAudience.KIDS
-                                            onSelectHomeSection(HomeSection.STORIES)
-                                        },
-                                        label = { Text("🧸 Kids Bedtime") },
-                                        modifier = Modifier.testTag("front_kids_stories_chip")
-                                    )
-                                }
-                            }
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -2085,92 +1268,6 @@ fun HomeScreen(
                                 }
                             }
                         }
-                    }
-                }
-
-                // 8. Live TV Channels by Genre + On Now + Directory Entry
-                if (isAllCategory && showLiveTv) {
-                    if (liveTvByGenreGroups.isNotEmpty()) {
-                        item(span = { GridItemSpan(columns) }) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SliderSectionHeader(
-                                    title = "Live TV by Category (${state.liveTvChannels.size})",
-                                    actionLabel = "Live TV Grid",
-                                    onActionClick = { onSelectHomeSection(HomeSection.LIVE_TV) },
-                                    actionTag = "see_all_live_genres"
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    items(liveTvByGenreGroups, key = { "tv_genre_${it.first}" }) { (genre, matchedList) ->
-                                        Card(
-                                            modifier = Modifier
-                                                .width(152.dp)
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .clickable {
-                                                    if (genre.equals("News", true)) {
-                                                        onSelectHomeSection(HomeSection.NEWS)
-                                                    } else if (genre.equals("Sports", true)) {
-                                                        onSelectHomeSection(HomeSection.SPORTS)
-                                                    } else {
-                                                        onSelectCategory(genre)
-                                                        onSelectHomeSection(HomeSection.LIVE_TV)
-                                                    }
-                                                }
-                                                .testTag("live_tv_genre_tile_${genre.lowercase()}"),
-                                            shape = RoundedCornerShape(16.dp),
-                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.LiveTv,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Text(
-                                                    text = genre,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = "${matchedList.size} channels",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (state.liveNowHighlights.isNotEmpty()) {
-                        item(span = { GridItemSpan(columns) }) {
-                            OnNowLiveHighlightStrip(
-                                highlights = state.liveNowHighlights,
-                                reminderIds = state.preferences.reminderChannelIds,
-                                isChannelRestricted = isChannelRestricted,
-                                onWatchChannel = onWatchChannel,
-                                onToggleReminder = onToggleLiveReminder,
-                                onOpenGuide = onOpenGuide
-                            )
-                        }
-                    }
-
-                    item(span = { GridItemSpan(columns) }) {
-                        LiveTvSectionBanner(
-                            liveChannelCount = state.totalLiveTvDirectoryCount.coerceAtLeast(state.liveTvChannels.size),
-                            onOpenLiveTv = { onSelectHomeSection(HomeSection.LIVE_TV) }
-                        )
                     }
                 }
 
@@ -2208,7 +1305,28 @@ fun HomeScreen(
                         } else {
                             state.filteredChannels
                         }
-                        val shownLiveItems = liveGridItems.take(liveTvDisplayLimit)
+                        val countryOrder = com.example.data.network.CuratedPlaylistsCatalog.liveTvCountryOrder
+                        val catOrder = com.example.data.network.CuratedPlaylistsCatalog.liveTvCategoryOrder
+                        val sortedLiveGridItems = liveGridItems.sortedWith(
+                            compareBy<ChannelWithPrograms>(
+                                { item ->
+                                    val cc = item.channel.countryCode.lowercase()
+                                    val idx = countryOrder.indexOf(cc)
+                                    if (idx >= 0) idx else 10
+                                },
+                                { item ->
+                                    val cc = item.channel.countryCode.lowercase()
+                                    if (cc in countryOrder) "" else item.channel.countryName
+                                },
+                                { item ->
+                                    val cat = com.example.data.network.CuratedPlaylistsCatalog.resolveLiveTvLogicalCategory(item.channel.category)
+                                    val idx = catOrder.indexOf(cat)
+                                    if (idx >= 0) idx else 99
+                                },
+                                { item -> item.channel.name.lowercase() }
+                            )
+                        )
+                        val shownLiveItems = sortedLiveGridItems.take(liveTvDisplayLimit)
 
                         item(span = { GridItemSpan(columns) }) {
                             LiveTvDirectoryControlBar(
@@ -2264,30 +1382,93 @@ fun HomeScreen(
                                 )
                             }
                         } else {
-                            val gridRows = shownLiveItems.chunked(adaptiveGridCols)
-                            items(
-                                items = gridRows,
-                                key = { row -> "live_row_${row.first().channel.id}" },
-                                span = { GridItemSpan(columns) }
-                            ) { rowItems ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            val countryOrder = com.example.data.network.CuratedPlaylistsCatalog.liveTvCountryOrder
+                            val catOrder = com.example.data.network.CuratedPlaylistsCatalog.liveTvCategoryOrder
+                            val logicalSorted = shownLiveItems.sortedWith(
+                                compareBy<ChannelWithPrograms>(
+                                    { item ->
+                                        val cc = item.channel.countryCode.lowercase()
+                                        val idx = countryOrder.indexOf(cc)
+                                        if (idx >= 0) idx else 10
+                                    },
+                                    { item ->
+                                        val cc = item.channel.countryCode.lowercase()
+                                        if (cc in countryOrder) "" else item.channel.countryName
+                                    },
+                                    { item ->
+                                        val cat = com.example.data.network.CuratedPlaylistsCatalog.resolveLiveTvLogicalCategory(item.channel.category)
+                                        val idx = catOrder.indexOf(cat)
+                                        if (idx >= 0) idx else 99
+                                    },
+                                    { item -> item.channel.name.lowercase() }
+                                )
+                            )
+                            val groupedByCountry = logicalSorted.groupBy { item ->
+                                val cc = item.channel.countryCode.lowercase()
+                                when (cc) {
+                                    "np" -> "🇳🇵 Nepal"
+                                    "in" -> "🇮🇳 India"
+                                    "us" -> "🇺🇸 United States"
+                                    "gb" -> "🇬🇧 United Kingdom"
+                                    "pk" -> "🇵🇰 Pakistan"
+                                    else -> "🌍 Global & International"
+                                }
+                            }
+                            groupedByCountry.forEach { (countryLabel, countryChannels) ->
+                                item(
+                                    key = "live_country_hdr_$countryLabel",
+                                    span = { GridItemSpan(columns) }
                                 ) {
-                                    rowItems.forEach { item ->
-                                        Box(modifier = Modifier.weight(1f)) {
-                                            LiveTvGridCard(
-                                                item = item,
-                                                isRestricted = isChannelRestricted(item.channel),
-                                                onClick = { onWatchChannel(item.channel) },
-                                                onFavoriteClick = { onToggleFavorite(item.channel) }
+                                    SectionCountHeading(
+                                        title = countryLabel,
+                                        countText = "${countryChannels.size} channels"
+                                    )
+                                }
+                                val byCategory = countryChannels.groupBy {
+                                    com.example.data.network.CuratedPlaylistsCatalog.resolveLiveTvLogicalCategory(it.channel.category)
+                                }
+                                catOrder.forEach { catLabel ->
+                                    val catChannels = byCategory[catLabel].orEmpty()
+                                    if (catChannels.isNotEmpty()) {
+                                        item(
+                                            key = "live_cat_hdr_${countryLabel}_$catLabel",
+                                            span = { GridItemSpan(columns) }
+                                        ) {
+                                            Text(
+                                                text = "$catLabel (${catChannels.size})",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
                                             )
                                         }
-                                    }
-                                    repeat(adaptiveGridCols - rowItems.size) {
-                                        Spacer(modifier = Modifier.weight(1f))
+                                        val gridRows = catChannels.chunked(adaptiveGridCols)
+                                        items(
+                                            items = gridRows,
+                                            key = { row -> "live_row_${countryLabel}_${catLabel}_${row.first().channel.id}" },
+                                            span = { GridItemSpan(columns) }
+                                        ) { rowItems ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                rowItems.forEach { item ->
+                                                    Box(modifier = Modifier.weight(1f)) {
+                                                        LiveTvGridCard(
+                                                            item = item,
+                                                            isRestricted = isChannelRestricted(item.channel),
+                                                            onClick = { onWatchChannel(item.channel) },
+                                                            onFavoriteClick = { onToggleFavorite(item.channel) }
+                                                        )
+                                                    }
+                                                }
+                                                repeat(adaptiveGridCols - rowItems.size) {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2502,27 +1683,54 @@ fun HomeScreen(
                                 )
                             }
                         } else {
-                            val seriesRows = filteredSeriesGroups.chunked(adaptiveGridCols)
-                            items(
-                                items = seriesRows,
-                                key = { row -> "series_row_${row.first().seriesId}" },
-                                span = { GridItemSpan(columns) }
-                            ) { rowSeries ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    rowSeries.forEach { series ->
-                                        SeriesCollectionCard(
-                                            series = series,
-                                            onClick = { selectedSeries = series },
-                                            modifier = Modifier.weight(1f)
+                            val shelfDefs = listOf(
+                                "DEVOTIONAL_EPIC" to "Devotional Epics — Episode-Wise Playlists",
+                                "CLASSIC_COMEDY" to "Comedy Series & Classics (TMKOC, Chaplin)",
+                                "CRIME_ANTHOLOGY" to "Crime & Investigation — Year & Episode-Wise",
+                                "HORROR_ANTHOLOGY" to "Horror Anthologies (Zee Horror Show, Aahat)",
+                                "KIDS_SERIES" to "Kids Cartoon Series (Moomin, Tom & Jerry, Ben 10)",
+                                "DRAMA_SERIES" to "Acclaimed Dramas & Regional Sagas",
+                                "EARLY_CINEMA_DOC" to "World's First Movies & Early Cinema (1896–1903)",
+                                "DOCUMENTARY_SERIES" to "Documentaries: Civilizations, Inventions & Space",
+                                "LEARNING_TRACK" to "Step-Wise Training Tracks (AI, ML & Networking)"
+                            )
+                            shelfDefs.forEach { (kindKey, heading) ->
+                                val bucket = filteredSeriesGroups.filter {
+                                    (it.seriesKind.ifBlank { "DRAMA_SERIES" }) == kindKey
+                                }
+                                if (bucket.isNotEmpty()) {
+                                    item(
+                                        key = "series_shelf_hdr_$kindKey",
+                                        span = { GridItemSpan(columns) }
+                                    ) {
+                                        SectionCountHeading(
+                                            title = heading,
+                                            countText = "${bucket.size} playlists"
                                         )
                                     }
-                                    repeat(adaptiveGridCols - rowSeries.size) {
-                                        Spacer(modifier = Modifier.weight(1f))
+                                    val seriesRows = bucket.chunked(adaptiveGridCols)
+                                    items(
+                                        items = seriesRows,
+                                        key = { row -> "series_row_${kindKey}_${row.first().seriesId}" },
+                                        span = { GridItemSpan(columns) }
+                                    ) { rowSeries ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            rowSeries.forEach { series ->
+                                                SeriesCollectionCard(
+                                                    series = series,
+                                                    onClick = { selectedSeries = series },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            repeat(adaptiveGridCols - rowSeries.size) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -3220,12 +2428,16 @@ fun HomeScreen(
                     HomeSection.SPOTLIGHT,
                     HomeSection.HINDI_CINEMA,
                     HomeSection.MYSTERY_CRIME,
-                    HomeSection.DOCS_SCIFI -> {
+                    HomeSection.DOCS_SCIFI,
+                    HomeSection.SPIRITUAL_DEVOTIONAL,
+                    HomeSection.YOGA_WELLNESS -> {
                         val scopedItems = when (activeSection) {
                             HomeSection.SPOTLIGHT -> allSpotlightItems
                             HomeSection.HINDI_CINEMA -> hindiCinemaItems
                             HomeSection.MYSTERY_CRIME -> mysteryCrimeItems
                             HomeSection.DOCS_SCIFI -> documentarySciFiItems
+                            HomeSection.SPIRITUAL_DEVOTIONAL -> state.allChannels.filter { DiscoveryHelpers.isSpiritualDevotional(it.channel) }
+                            HomeSection.YOGA_WELLNESS -> state.allChannels.filter { DiscoveryHelpers.isYogaWellness(it.channel) }
                             else -> emptyList()
                         }
                         val shownScoped = scopedItems.take(scopedSectionDisplayLimit)
@@ -3476,6 +2688,7 @@ fun HomeScreen(
             onEpisodeClick = { episodeItem ->
                 onWatchChannel(episodeItem.channel)
             },
+            onToggleEpisodeComplete = onToggleEpisodeComplete,
             recapState = episodeRecapStates[series.seriesId] ?: EpisodeRecapUiState.Idle,
             onRequestRecap = { progress ->
                 val epSnippet = series.episodes.take(3).joinToString(" ") { "${it.channel.name}: ${it.channel.description}" }

@@ -367,7 +367,13 @@ export function equalQuotaBlend<T>(
   return out;
 }
 
-export function groupSeriesShows(items: CatalogItem[]): SeriesShowGroup[] {
+export function groupSeriesShows(
+  items: CatalogItem[],
+  opts?: {
+    seasonLabelsMap?: Record<string, Record<string, string>>;
+    kindOverrides?: Record<string, SeriesShowGroup["seriesKind"]>;
+  }
+): SeriesShowGroup[] {
   const map = new Map<string, CatalogItem[]>();
   for (const item of items) {
     if (!item.seriesId) continue;
@@ -375,6 +381,37 @@ export function groupSeriesShows(items: CatalogItem[]): SeriesShowGroup[] {
     list.push(item);
     map.set(item.seriesId, list);
   }
+
+  const inferKind = (seriesId: string, lead: CatalogItem): SeriesShowGroup["seriesKind"] => {
+    const override = opts?.kindOverrides?.[seriesId];
+    if (override) return override;
+    const hay = `${seriesId} ${lead.seriesTitle || ""} ${lead.category}`;
+    if (/ramayan|mahabharat|krishna|vishnu|shiv/i.test(hay)) {
+      return "DEVOTIONAL_EPIC";
+    }
+    if (/crime_patrol|savdhaan|byomkesh|detective|crime/i.test(hay)) {
+      return "CRIME_ANTHOLOGY";
+    }
+    if (/horror|aahat|zee_horror|fear\s*files/i.test(hay)) {
+      return "HORROR_ANTHOLOGY";
+    }
+    if (/moomin|tom_and_jerry|ben_10|wowkidz|shemaroo_kids|cartoon|kids/i.test(hay)) {
+      return "KIDS_SERIES";
+    }
+    if (/^track_|learning\s*track|training\s*track/i.test(hay)) {
+      return "LEARNING_TRACK";
+    }
+    if (/first_movies|early_cinema|lumiere/i.test(hay)) {
+      return "EARLY_CINEMA_DOC";
+    }
+    if (/doc_|nasa|dw\s*doc|nat\s*geo|prelinger|civilization|inventions/i.test(hay)) {
+      return "DOCUMENTARY_SERIES";
+    }
+    if (/chaplin|keaton|stooges|slapstick|mr\s*bean|tmkoc|taarak\s*mehta|comedy/i.test(hay)) {
+      return "CLASSIC_COMEDY";
+    }
+    return "DRAMA_SERIES";
+  };
 
   const groups: SeriesShowGroup[] = [];
   for (const [seriesId, eps] of map.entries()) {
@@ -395,7 +432,8 @@ export function groupSeriesShows(items: CatalogItem[]): SeriesShowGroup[] {
       eps.sort(
         (a, b) =>
           (a.seasonNumber || 1) - (b.seasonNumber || 1) ||
-          (a.episodeNumber || 1) - (b.episodeNumber || 1)
+          (a.episodeNumber || 1) - (b.episodeNumber || 1) ||
+          (a.releaseYear || 0) - (b.releaseYear || 0)
       );
     }
     const lead = eps.find((e) => e.posterUrl || e.logoUrl) || eps[0];
@@ -418,6 +456,8 @@ export function groupSeriesShows(items: CatalogItem[]): SeriesShowGroup[] {
       episodeCount: eps.length,
       seasonCount: Math.max(1, seasons.size),
       description: lead.description || `${eps.length} free episodes ready to binge on SauraTV.`,
+      seriesKind: inferKind(seriesId, lead),
+      seasonLabels: opts?.seasonLabelsMap?.[seriesId],
       episodes: eps,
     });
   }

@@ -611,7 +611,10 @@ class ChannelRepository(
     companion object {
         fun groupIntoSeries(channels: List<ChannelWithPrograms>): List<SeriesGroup> {
             return channels
-                .filter { it.channel.isSeriesEpisode }
+                .filter {
+                    it.channel.isSeriesEpisode &&
+                        !com.example.data.model.DiscoveryHelpers.isUnsafeOrBanned(it.channel)
+                }
                 .groupBy { it.channel.seriesId }
                 .mapNotNull { (seriesId, rawEpisodes) ->
                     val episodes = rawEpisodes.sortedWith(
@@ -620,9 +623,17 @@ class ChannelRepository(
                             .thenBy { it.channel.name }
                     )
                     val lead = episodes.firstOrNull()?.channel ?: return@mapNotNull null
+                    val title = lead.seriesTitle.ifBlank { lead.name }
+                    val kind = com.example.data.network.CuratedPlaylistsCatalog.inferSeriesKind(
+                        seriesId = seriesId,
+                        title = title,
+                        category = lead.category
+                    )
+                    val seasonLabels = com.example.data.network.CuratedPlaylistsCatalog
+                        .seasonLabelsBySeries[seriesId].orEmpty()
                     SeriesGroup(
                         seriesId = seriesId,
-                        title = lead.seriesTitle.ifBlank { lead.name },
+                        title = title,
                         posterUrl = episodes.firstOrNull { it.channel.logoUrl.isNotBlank() }?.channel?.logoUrl
                             ?: lead.logoUrl,
                         language = lead.language,
@@ -636,11 +647,16 @@ class ChannelRepository(
                         imdbRating = episodes.maxOf { it.channel.imdbRating },
                         rottenTomatoesScore = episodes.maxOf { it.channel.rottenTomatoesScore },
                         acclaimBadge = episodes.firstOrNull { it.channel.acclaimBadge.isNotBlank() }?.channel?.acclaimBadge.orEmpty(),
-                        curatedRank = episodes.minOf { it.channel.curatedRank }
+                        curatedRank = episodes.minOf { it.channel.curatedRank },
+                        seriesKind = kind,
+                        seasonLabels = seasonLabels
                     )
                 }
                 .sortedWith(
-                    compareBy<SeriesGroup> { it.curatedRank }
+                    compareBy<SeriesGroup> {
+                        com.example.data.network.CuratedPlaylistsCatalog.kindSortPriority(it.seriesKind)
+                    }
+                        .thenBy { it.curatedRank }
                         .thenByDescending { it.imdbRating }
                         .thenByDescending { it.episodes.size }
                         .thenByDescending { it.ratingScore }

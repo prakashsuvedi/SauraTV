@@ -93,7 +93,9 @@ enum class ViewerExperienceType(
     AUDIO_PODCASTS("Radio & Podcasts", "FM by country & podcasts by topic", "Audio Hub"),
     STORY_NIGHT("Night Stories", "Hindi, English & Nepali kids & daily night tales", "Stories Hub"),
     RETRO_90S("90s & 2000s Retro", "Nostalgic movies, TV & retro FM", "90s Showcase"),
-    BINGE_SERIES("Series & Sagas", "Complete sequential multi-episode shows", "All Series")
+    BINGE_SERIES("Series & Sagas", "Complete sequential multi-episode shows", "All Series"),
+    SPIRITUAL_DEVOTIONAL("Spiritual & Darshan", "Pashupatinath live, Aarti, Kirtans & Sacred Mantras", "Spiritual"),
+    YOGA_WELLNESS("Yoga & Wellness", "Surya Namaskar, Pranayama, Meditation & Sound Healing", "Yoga")
 }
 
 data class RadioCountryBucket(
@@ -447,6 +449,11 @@ object DiscoveryHelpers {
             return true
         }
 
+        val ytMins = parseDurationMinutes(channel.durationLabel)
+        if (ytMins != null && ytMins < 40) return false
+        val durLower = channel.durationLabel.lowercase()
+        if (durLower.contains("sec") || durLower.contains("short")) return false
+
         // YouTube feature gate: must not be live news/music desk, TED-Ed explainer, or Doordarshan TV show
         if (GenreCatalog.matchesGenre(channel, "News") ||
             GenreCatalog.matchesGenre(channel, "Music") ||
@@ -468,6 +475,87 @@ object DiscoveryHelpers {
             return false
         }
         return true
+    }
+
+    private val unsafeOrBannedRegex = Regex(
+        "\\b(child\\s+molester|pedophil|incest|bestiality|snuff|porn|xxx|erotic)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun isUnsafeOrBanned(channel: ChannelEntity): Boolean {
+        if (channel.id == "ia_CHILD") return true
+        return unsafeOrBannedRegex.containsMatchIn("${channel.id} ${channel.name} ${channel.description}")
+    }
+
+    fun isDevotionalEpic(channel: ChannelEntity): Boolean {
+        val sid = channel.seriesId.lowercase()
+        if (sid.startsWith("series_ramayan") ||
+            sid.startsWith("series_mahabharat") ||
+            sid.startsWith("series_shri_krishna") ||
+            sid.startsWith("series_vishnu") ||
+            sid.startsWith("series_shiv")
+        ) return true
+        val hay = "${channel.id} ${channel.seriesTitle} ${channel.name}".lowercase()
+        return hay.contains("ramayan") || hay.contains("mahabharat") ||
+            hay.contains("shri krishna") || hay.contains("sri krishna")
+    }
+
+    fun isCrimeAnthology(channel: ChannelEntity): Boolean {
+        val sid = channel.seriesId.lowercase()
+        if (sid.startsWith("series_crime_patrol") ||
+            sid.startsWith("series_savdhaan_india") ||
+            sid.startsWith("series_byomkesh_bakshi")
+        ) return true
+        val hay = "${channel.id} ${channel.seriesTitle} ${channel.name}".lowercase()
+        return hay.contains("crime patrol") || hay.contains("savdhaan india") ||
+            hay.contains("sabhadhan india") || hay.contains("byomkesh bakshi")
+    }
+
+    fun isHistoryMovie(channel: ChannelEntity): Boolean {
+        if (isUnsafeOrBanned(channel) || isDevotionalEpic(channel) || isCrimeAnthology(channel)) return false
+        val hay = "${channel.name} ${channel.category} ${channel.genresCsv} ${channel.description}".lowercase()
+        val hasKeyword = Regex(
+            "\\b(history|historical|war|world war|wwii|ww2|battle|army|navy|submarine|empire|dynasty|revolution|biography|biopic|period drama|mother india|memphis belle|we dive at dawn|cyrano|winchester)\\b"
+        ).containsMatchIn(hay)
+        return hasKeyword || (channel.releaseYear in 1900..1975 && isFeatureLengthMovie(channel))
+    }
+
+    fun documentaryPillarLabel(channel: ChannelEntity): String {
+        val hay = "${channel.id} ${channel.name} ${channel.category} ${channel.genresCsv} ${channel.sourceOrigin}".lowercase()
+        return when {
+            Regex("\\b(space|nasa|artemis|apollo|iss|spacewalk|galaxy|james webb|moon|mars|cosmos|astronomy|rocket)\\b").containsMatchIn(hay) ->
+                "Space & Astronomy"
+            Regex("\\b(pompeii|maya|ancient|civilization|empire|world war|wwii|history|historical|prelinger|archive)\\b").containsMatchIn(hay) ->
+                "History & Civilizations"
+            Regex("\\b(coral|ocean|arctic|wildlife|nature|volcan|climate|reef|nat geo|national geographic)\\b").containsMatchIn(hay) ->
+                "Nature & Earth"
+            Regex("\\b(computer|software|digital|cyber|robot|internet|windows|technology|engineering)\\b").containsMatchIn(hay) ->
+                "Science & Tech"
+            else -> "World Affairs & Society"
+        }
+    }
+
+    fun isSpiritualDevotional(channel: ChannelEntity): Boolean {
+        if (isDevotionalEpic(channel)) return true
+        if (channel.category.equals("Spiritual", ignoreCase = true) ||
+            channel.category.equals("Devotional", ignoreCase = true) ||
+            channel.category.equals("Spiritual & Devotional", ignoreCase = true)
+        ) return true
+        val hay = "${channel.id} ${channel.name} ${channel.category} ${channel.genresCsv}".lowercase()
+        return hay.contains("spiritual") || hay.contains("devotional") || hay.contains("aarti") ||
+            hay.contains("kirtan") || hay.contains("pashupatinath") || hay.contains("gurbani") ||
+            hay.contains("harmandir") || hay.contains("bhajan") || hay.contains("buddhist") ||
+            hay.contains("om mani") || hay.contains("bhagavad gita")
+    }
+
+    fun isYogaWellness(channel: ChannelEntity): Boolean {
+        if (channel.category.equals("Yoga", ignoreCase = true) ||
+            channel.category.equals("Wellness", ignoreCase = true)
+        ) return true
+        val hay = "${channel.id} ${channel.name} ${channel.category} ${channel.genresCsv}".lowercase()
+        return hay.contains("yoga") || hay.contains("wellness") || hay.contains("surya namaskar") ||
+            hay.contains("pranayama") || hay.contains("meditation") || hay.contains("sound bath") ||
+            hay.contains("breathwork")
     }
 
     fun isCartoonOrComedyClassic(channel: ChannelEntity): Boolean {

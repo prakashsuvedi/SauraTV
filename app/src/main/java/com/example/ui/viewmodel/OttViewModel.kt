@@ -182,7 +182,9 @@ enum class HomeSection(val label: String, val subtitle: String) {
     CARTOONS_KIDS("Comedy & Cartoons", "Motu Patlu, Mr. Bean, Chaplin, Keaton & Golden Cartoons"),
     AUDIO_HUB("Radio, FM & Podcasts", "Popular Indian & global FM radio plus RSS podcasts"),
     STORIES("Stories & Night Tales", "Hindi, English & Nepali kids, family & daily night stories"),
-    TOP_20_GUIDE("Playable Cinema Picks", "Curated movies ready to stream inside SauraTV")
+    TOP_20_GUIDE("Playable Cinema Picks", "Curated movies ready to stream inside SauraTV"),
+    SPIRITUAL_DEVOTIONAL("Spiritual & Devotional", "Pashupatinath live, Aarti, Kirtans & Sacred Mantras"),
+    YOGA_WELLNESS("Yoga & Mindful Wellness", "Surya Namaskar, Pranayama, Meditation & Sound Bath")
 }
 
 data class StudioStreamDraft(
@@ -377,6 +379,7 @@ class OttViewModel(
     private val syncService = LyngsatSyncService()
     private val m3uDiscoveryService = M3uDiscoveryService(syncService)
     private val archiveVodDiscoveryService = ArchiveVodDiscoveryService()
+    private val otaShardSyncService = com.example.data.network.OtaShardSyncService(application)
     private val repository = ChannelRepository(
         channelDao = db.channelDao(),
         epgDao = db.epgDao(),
@@ -778,7 +781,10 @@ class OttViewModel(
         val programsByChannel = if (programs.isEmpty()) emptyMap() else programs.groupBy { it.channelId }
         val now = System.currentTimeMillis()
 
-        val channelMap = LinkedHashMap<String, ChannelWithPrograms>(localChannels.size + 64)
+        val channelMap = LinkedHashMap<String, ChannelWithPrograms>(localChannels.size + 80)
+        com.example.data.model.ClassicDisneyCatalog.allClassics.forEach { item ->
+            channelMap[item.channel.id] = item
+        }
         val studioItems = mutableListOf<StudioStreamItem>()
 
         val personalById = cloud.personal.associateBy { it.id }
@@ -1649,6 +1655,11 @@ class OttViewModel(
         playerManager.startNetworkMonitoring()
         viewModelScope.launch {
             val online = playerManager.hasActiveNetwork()
+            if (online && !isDemoMode) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    runCatching { otaShardSyncService.syncChangedShards() }
+                }
+            }
             val prefs = preferencesRepository.preferencesFlow.first()
             playerManager.setDataSaverMode(prefs.dataSaverEnabled)
             val currentDbCount = withContext(Dispatchers.IO) { repository.channelCount() }
@@ -3566,8 +3577,13 @@ class OttViewModel(
             return
         }
 
-        if (!preferencesRepository.verifyPin(pinInput, prefs.parentalPinHash)) {
-            filtersState.update { it.copy(pinErrorMessage = "Incorrect PIN. Try again.") }
+        val matchesConfiguredPin = if (prefs.parentalPinHash.isEmpty()) {
+            pinInput == "1234"
+        } else {
+            preferencesRepository.verifyPin(pinInput, prefs.parentalPinHash)
+        }
+        if (!matchesConfiguredPin) {
+            filtersState.update { it.copy(pinErrorMessage = "Incorrect PIN (default is 1234 unless changed in Settings).") }
             return
         }
 
@@ -3808,6 +3824,36 @@ class OttViewModel(
             category = channel.category,
             durationLabel = channel.durationLabel,
             positionMs = positionMs,
+            durationMs = durationMs,
+            completed = completed,
+            seriesId = channel.seriesId,
+            seasonNumber = channel.seasonNumber,
+            episodeNumber = channel.episodeNumber,
+            watchedAtMs = now
+        )
+        viewModelScope.launch {
+            repository.saveWatchProgress(entry)
+            if (!bypassCloudSync) {
+                firestoreRepository.saveWatchProgress(currentUserId, entry)
+            }
+        }
+        if (completed) {
+            recordCompletedPlayback(channel.id)
+        }
+    }
+
+    fun toggleEpisodeComplete(channel: ChannelEntity, completed: Boolean) {
+        val now = System.currentTimeMillis()
+        val existing = uiState.value.watchHistory.firstOrNull { it.streamId == channel.id }
+        val durationMs = (existing?.durationMs ?: 1000L).coerceAtLeast(1000L)
+        val entry = WatchHistoryEntity(
+            streamId = channel.id,
+            title = channel.name,
+            sourceType = channel.contentType.name,
+            thumbnailUrl = channel.logoUrl,
+            category = channel.category,
+            durationLabel = channel.durationLabel,
+            positionMs = if (completed) durationMs else 0L,
             durationMs = durationMs,
             completed = completed,
             seriesId = channel.seriesId,

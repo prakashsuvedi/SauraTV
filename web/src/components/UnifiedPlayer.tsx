@@ -8,10 +8,12 @@ import {
   Heart,
   Maximize2,
   Minimize2,
+  Moon,
   Radio,
   RefreshCw,
   SkipForward,
   Star,
+  Subtitles,
   Volume2,
   VolumeX,
   X,
@@ -85,6 +87,11 @@ export function UnifiedPlayer({
   const [activeQualityText, setActiveQualityText] = useState<string>(item.qualityLabel || "HD");
   const [streamBytesPerSec, setStreamBytesPerSec] = useState<number>(0);
   const [streamBitrateMbps, setStreamBitrateMbps] = useState<number>(0);
+  const [subtitleTracks, setSubtitleTracks] = useState<Array<{ index: number; label: string; kind: "hls" | "native" }>>([]);
+  const [selectedSubtitle, setSelectedSubtitle] = useState<number>(-1);
+  const [sleepMode, setSleepMode] = useState<"off" | "15" | "30" | "60" | "end">("off");
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
+  const [sleepPausedOverlay, setSleepPausedOverlay] = useState(false);
 
   const hlsInstanceRef = useRef<Hls | null>(null);
 
@@ -139,6 +146,9 @@ export function UnifiedPlayer({
     );
     setStreamBytesPerSec(0);
     setStreamBitrateMbps(0);
+    setSubtitleTracks([]);
+    setSelectedSubtitle(-1);
+    setSleepPausedOverlay(false);
   }, [item.id, item.qualityLabel, engine]);
 
   useEffect(() => {
@@ -269,6 +279,12 @@ export function UnifiedPlayer({
             label: lvl.height ? `${lvl.height}p` : `Tier ${idx + 1}`,
           }));
           setQualityLevels(levels);
+          const hlsSubs = (hls?.subtitleTracks || []).map((t, idx) => ({
+            index: idx,
+            label: t.name || t.lang || `Subtitle ${idx + 1}`,
+            kind: "hls" as const,
+          }));
+          setSubtitleTracks(hlsSubs);
           setStatusLabel("Live Adaptive HLS");
           const firstLvl = data.levels[hls?.currentLevel ?? 0] || data.levels[0];
           if (firstLvl?.height) {
@@ -330,6 +346,14 @@ export function UnifiedPlayer({
       videoEl.src = targetUrl;
       videoEl.onloadedmetadata = () => {
         syncVideoResolution();
+        const nativeSubs: Array<{ index: number; label: string; kind: "native" }> = [];
+        for (let i = 0; i < videoEl.textTracks.length; i += 1) {
+          const tt = videoEl.textTracks[i];
+          if (tt.kind === "subtitles" || tt.kind === "captions") {
+            nativeSubs.push({ index: i, label: tt.label || tt.language || `CC ${i + 1}`, kind: "native" });
+          }
+        }
+        if (nativeSubs.length > 0) setSubtitleTracks(nativeSubs);
         if (resumePositionMs > 3000 && item.sourceType !== "LIVE_TV" && Number.isFinite(videoEl.duration)) {
           videoEl.currentTime = Math.min(resumePositionMs / 1000, Math.max(0, videoEl.duration - 5));
         }
@@ -424,10 +448,40 @@ export function UnifiedPlayer({
   }, [item, engine, nextEpisode, onSaveProgress]);
 
   useEffect(() => {
-    if (upNextCountdown === 0 && nextEpisode) {
+    if (upNextCountdown === 0 && nextEpisode && sleepMode !== "end") {
       onPlayItem(nextEpisode);
     }
-  }, [upNextCountdown, nextEpisode, onPlayItem]);
+  }, [upNextCountdown, nextEpisode, onPlayItem, sleepMode]);
+
+  // Sleep Timer countdown
+  useEffect(() => {
+    if (sleepMode === "off" || sleepMode === "end") {
+      setSleepRemainingSec(null);
+      return;
+    }
+    const mins = Number.parseInt(sleepMode, 10);
+    if (!Number.isFinite(mins) || mins <= 0) return;
+    setSleepRemainingSec(mins * 60);
+    const id = window.setInterval(() => {
+      setSleepRemainingSec((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          videoRef.current?.pause();
+          setSleepPausedOverlay(true);
+          setSleepMode("off");
+          return null;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [sleepMode]);
+
+  const formatSleepCountdown = (sec: number): string => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${String(s).padStart(2, "0")}`;
+  };
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -566,6 +620,11 @@ export function UnifiedPlayer({
                 poster={item.logoUrl || buildFallbackThumbnail(item.name, item.category)}
                 style={{ width: "100%", height: "100%", objectFit: "contain" }}
                 onEnded={() => {
+                  if (sleepMode === "end") {
+                    setSleepPausedOverlay(true);
+                    setSleepMode("off");
+                    return;
+                  }
                   if (nextEpisode) onPlayItem(nextEpisode);
                 }}
               />
@@ -649,6 +708,44 @@ export function UnifiedPlayer({
                 >
                   <ExternalLink size={14} /> Search Official Live
                 </a>
+              </div>
+            </div>
+          )}
+          {sleepPausedOverlay && (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                zIndex: 12,
+                background: "rgba(4, 8, 20, 0.9)",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 12,
+                padding: 20,
+                textAlign: "center",
+              }}
+            >
+              <Moon size={40} color="#38BDF8" />
+              <div style={{ fontWeight: 700, fontSize: 18 }}>Sleep Timer Finished</div>
+              <p style={{ margin: 0, color: "var(--text-muted)", fontSize: 13 }}>
+                Playback paused gently so you can rest.
+              </p>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="pill-btn primary"
+                  onClick={() => {
+                    setSleepPausedOverlay(false);
+                    videoRef.current?.play().catch(() => {});
+                  }}
+                >
+                  Resume Playback
+                </button>
+                <button type="button" className="pill-btn" onClick={onClose}>
+                  Close Player
+                </button>
               </div>
             </div>
           )}
@@ -829,6 +926,72 @@ export function UnifiedPlayer({
                   </option>
                 ))}
               </select>
+            )}
+
+            {subtitleTracks.length > 0 && (
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <Subtitles size={14} color="var(--text-muted)" />
+                <select
+                  aria-label="Subtitles and captions"
+                  value={selectedSubtitle}
+                  onChange={(e) => {
+                    const idx = Number.parseInt(e.target.value, 10);
+                    setSelectedSubtitle(idx);
+                    if (hlsInstanceRef.current) {
+                      hlsInstanceRef.current.subtitleTrack = idx;
+                    }
+                    const vid = videoRef.current;
+                    if (vid) {
+                      for (let i = 0; i < vid.textTracks.length; i += 1) {
+                        vid.textTracks[i].mode = i === idx ? "showing" : "disabled";
+                      }
+                    }
+                  }}
+                  className="pill-btn"
+                >
+                  <option value={-1}>Captions Off</option>
+                  {subtitleTracks.map((t) => (
+                    <option key={t.index} value={t.index}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <Moon size={14} color={sleepMode !== "off" ? "#38BDF8" : "var(--text-muted)"} />
+              <select
+                aria-label="Sleep Timer"
+                value={sleepMode}
+                onChange={(e) => {
+                  const v = e.target.value as "off" | "15" | "30" | "60" | "end";
+                  setSleepMode(v);
+                  setSleepPausedOverlay(false);
+                }}
+                className="pill-btn"
+              >
+                <option value="off">Sleep Off</option>
+                <option value="15">{sleepMode === "15" && sleepRemainingSec !== null ? `15m (${formatSleepCountdown(sleepRemainingSec)})` : "Sleep 15m"}</option>
+                <option value="30">{sleepMode === "30" && sleepRemainingSec !== null ? `30m (${formatSleepCountdown(sleepRemainingSec)})` : "Sleep 30m"}</option>
+                <option value="60">{sleepMode === "60" && sleepRemainingSec !== null ? `60m (${formatSleepCountdown(sleepRemainingSec)})` : "Sleep 60m"}</option>
+                <option value="end">End of Episode</option>
+              </select>
+            </label>
+
+            {mirrorUrls.length > 1 && (
+              <button
+                type="button"
+                className="pill-btn"
+                data-testid="switch-backup-feed-btn"
+                onClick={() => {
+                  setErrorMsg(null);
+                  setMirrorIndex((i) => (i + 1) % mirrorUrls.length);
+                  setStatusLabel(mirrorIndex === 0 ? "Switched to Backup Mirror" : "Switched to Primary Feed");
+                }}
+              >
+                <RefreshCw size={14} /> {mirrorIndex === 0 ? "Backup Feed" : "Primary Feed"}
+              </button>
             )}
 
             <button

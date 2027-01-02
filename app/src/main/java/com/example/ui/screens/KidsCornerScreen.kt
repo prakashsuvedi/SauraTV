@@ -196,7 +196,7 @@ fun KidsCornerScreen(
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = "Ad-Free • Safe Mode Locked",
+                                    text = "Ad-Free • Safe Mode Locked • Default PIN: 1234",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFFCBD5F5)
                                 )
@@ -346,11 +346,18 @@ fun KidsCornerScreen(
                         }
 
                         KidsCornerTab.CARTOONS -> {
+                            val combinedCartoons = remember(safeCartoons) {
+                                val map = LinkedHashMap<String, ChannelWithPrograms>()
+                                com.example.data.model.ClassicDisneyCatalog.allClassics.forEach { map[it.channel.id] = it }
+                                safeCartoons.forEach { map.putIfAbsent(it.channel.id, it) }
+                                map.values.toList()
+                            }
                             KidsSafeMediaGrid(
-                                items = safeCartoons,
+                                items = combinedCartoons,
                                 columns = if (maxWidth >= 820.dp) 3 else 2,
                                 emptyTitle = "No safe cartoons cached yet",
                                 emptySubtitle = "Connect briefly on the main screen to sync verified G-rated cartoons.",
+                                headerNote = "Includes 12 free public-domain early Walt Disney classics (1927–1956, via Internet Archive). Modern Disney+ movies require a paid subscription. Default Kids Exit PIN: 1234.",
                                 onPlay = onWatchSafeChannel
                             )
                         }
@@ -483,6 +490,7 @@ private fun KidsSafeMediaGrid(
     columns: Int,
     emptyTitle: String,
     emptySubtitle: String,
+    headerNote: String? = null,
     onPlay: (ChannelEntity) -> Unit
 ) {
     if (items.isEmpty()) {
@@ -525,6 +533,23 @@ private fun KidsSafeMediaGrid(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        if (!headerNote.isNullOrBlank()) {
+            item(span = { GridItemSpan(columns) }) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF1F2B66),
+                    border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = headerNote,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFFDCE5FF),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
         items(items, key = { "kids_media_${it.channel.id}" }) { entry ->
             val ch = entry.channel
             Card(

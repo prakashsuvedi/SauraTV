@@ -11,7 +11,8 @@ import {
   Unlock,
 } from "lucide-react";
 import { SAURATV_STORIES } from "../data/storiesCatalog";
-import type { CatalogItem, ContentSourceType, MediaAspectClass, UserPreferences } from "../types";
+import { CLASSIC_DISNEY_PUBLIC_DOMAIN } from "../data/classicDisneyCatalog";
+import type { CatalogItem, ContentSourceType, MediaAspectClass, SeriesShowGroup, UserPreferences } from "../types";
 import { apiUrl } from "../services/apiClient";
 import { resolveMediaAspectClass } from "../services/streamUtils";
 import { SmartMediaImage } from "./SmartMediaImage";
@@ -67,6 +68,8 @@ function UniformCardThumb({ item, badge }: { item: CatalogItem; badge?: string }
 
 interface KidsCornerProps {
   kidsItems: CatalogItem[];
+  kidsSeries?: SeriesShowGroup[];
+  onOpenSeries?: (show: SeriesShowGroup) => void;
   prefs: UserPreferences;
   onUnlockAdults: () => void;
   onPlayItem: (item: CatalogItem) => void;
@@ -74,6 +77,8 @@ interface KidsCornerProps {
 
 export function KidsCornerView({
   kidsItems,
+  kidsSeries = [],
+  onOpenSeries,
   prefs,
   onUnlockAdults,
   onPlayItem,
@@ -127,8 +132,11 @@ export function KidsCornerView({
             minWidth: 240,
           }}
         >
-          <div style={{ fontSize: 12, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
-            <Lock size={13} /> Parent Exit Gate
+          <div style={{ fontSize: 12, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+            <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <Lock size={13} /> Parent Exit Gate
+            </span>
+            <span className="badge verified" style={{ fontSize: 10 }}>Default PIN: 1234</span>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
             <input
@@ -136,7 +144,7 @@ export function KidsCornerView({
               maxLength={4}
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
-              placeholder="4-digit PIN"
+              placeholder="PIN (default 1234)"
               style={{
                 flex: 1,
                 padding: "7px 10px",
@@ -149,6 +157,9 @@ export function KidsCornerView({
             <button type="button" className="pill-btn primary" onClick={handlePinUnlock}>
               <Unlock size={13} /> Exit
             </button>
+          </div>
+          <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+            Enter default code <strong style={{ color: "var(--text)" }}>1234</strong> (or your custom PIN from Settings / CMS).
           </div>
           {pinError && <div style={{ fontSize: 11, color: "var(--warning)" }}>{pinError}</div>}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
@@ -170,9 +181,71 @@ export function KidsCornerView({
         </div>
       </div>
 
-      <h2 style={{ fontSize: 20, marginBottom: 12 }}>Cartoons & Family Shows</h2>
+      {kidsSeries.length > 0 && (
+        <div style={{ marginBottom: 26 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+            <h2 style={{ fontSize: 20, margin: 0 }}>🧸 Episode-Wise Kids Cartoon Series</h2>
+            <span className="badge verified">Moomin • Tom &amp; Jerry • Ben 10</span>
+          </div>
+          <p style={{ margin: "0 0 12px", fontSize: 12.5, color: "var(--text-muted)" }}>
+            Official episode-wise cartoon playlists ordered cleanly so kids can pick up right where they left off.
+          </p>
+          <div className="media-grid wide-grid">
+            {kidsSeries.map((show) => (
+              <div
+                key={show.seriesId}
+                className="media-card"
+                onClick={() => onOpenSeries?.(show)}
+              >
+                <div className="thumb-wrap ratio-wide">
+                  <SmartMediaImage
+                    src={show.posterUrl || show.backdropUrl}
+                    alt={show.title}
+                    category="Kids"
+                    aspectClass="WIDESCREEN_16_9"
+                  />
+                  <span className="badge verified" style={{ position: "absolute", top: 10, left: 10 }}>
+                    {show.episodeCount} EP
+                  </span>
+                </div>
+                <div style={{ padding: 12 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{show.title}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
+                    {show.seasonCount} {show.seasonCount === 1 ? "Season" : "Seasons"} • Official Playlist
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div style={{ marginBottom: 26 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+          <h2 style={{ fontSize: 20, margin: 0 }}>Classic Disney &amp; Public-Domain Cartoons</h2>
+          <span className="badge verified">100% Free &bull; Archive.org</span>
+        </div>
+        <p style={{ margin: "0 0 12px", fontSize: 12.5, color: "var(--text-muted)" }}>
+          Verified free public-domain early Walt Disney Animation classics (1927–1956), including Steamboat Willie, Plane Crazy, The Skeleton Dance, and Oswald. Modern Disney+ movies remain copyrighted and require a paid subscription.
+        </p>
+        <div className="media-grid">
+          {CLASSIC_DISNEY_PUBLIC_DOMAIN.map((item) => (
+            <div key={item.id} className="media-card" onClick={() => onPlayItem(item)}>
+              <UniformCardThumb item={item} badge={`${item.releaseYear}`} />
+              <div style={{ padding: 12 }}>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{item.name}</div>
+                <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
+                  {item.durationLabel} • {item.acclaimBadge}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <h2 style={{ fontSize: 20, marginBottom: 12 }}>Cartoons &amp; Family Shows</h2>
       <div className="media-grid">
-        {kidsItems.slice(0, 36).map((item) => (
+        {kidsItems.filter((c) => !c.id.startsWith("pd_disney_")).slice(0, 36).map((item) => (
           <div key={item.id} className="media-card" onClick={() => onPlayItem(item)}>
             <UniformCardThumb item={item} badge={item.maturityRating} />
             <div style={{ padding: 12 }}>

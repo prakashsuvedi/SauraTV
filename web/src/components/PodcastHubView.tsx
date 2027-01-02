@@ -234,10 +234,11 @@ export function PodcastHubView({
 
           <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: 8 }}>
             <h3 style={{ margin: "0 0 4px", fontSize: 15 }}>
-              Latest Episodes ({selectedShow.episodes.length})
+              Episodes — Newest to Oldest ({selectedShow.episodes.length})
             </h3>
-            {selectedShow.episodes.map((ep) => {
+            {selectedShow.episodes.map((ep, epIdx) => {
               const isPlaying = activeAudioUrl === ep.audioUrl;
+              const epNum = selectedShow.episodes.length - epIdx;
               return (
                 <div
                   key={ep.id}
@@ -254,7 +255,19 @@ export function PodcastHubView({
                   }}
                 >
                   <div style={{ flex: 1, minWidth: 220 }}>
-                    <div style={{ fontWeight: 700, fontSize: 13.5, display: "flex", alignItems: "center", gap: 6 }}>
+                    <div style={{ fontWeight: 700, fontSize: 13.5, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 800,
+                          color: "var(--accent)",
+                          background: "color-mix(in srgb, var(--accent) 14%, transparent)",
+                          padding: "2px 7px",
+                          borderRadius: 999,
+                        }}
+                      >
+                        Ep {epNum}
+                      </span>
                       {ep.isNew && <span className="badge verified" style={{ fontSize: 9, padding: "2px 6px" }}>NEW</span>}
                       <span>{ep.title}</span>
                     </div>

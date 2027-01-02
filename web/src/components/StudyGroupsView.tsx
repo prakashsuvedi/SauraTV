@@ -3,6 +3,7 @@ import { BookOpen, CheckCircle2, GraduationCap, Play, Plus, Send, Timer, Users }
 import type {
   CatalogItem,
   FocusPhase,
+  SeriesShowGroup,
   StudyGroupMember,
   StudyGroupNote,
   StudyGroupRoom,
@@ -15,6 +16,8 @@ interface StudyGroupsViewProps {
   members: StudyGroupMember[];
   notes: StudyGroupNote[];
   openCourses: CatalogItem[];
+  learningTracks?: SeriesShowGroup[];
+  onOpenSeries?: (show: SeriesShowGroup) => void;
   onSelectRoom: (groupId: string) => void;
   onCreateRoom: (input: {
     title: string;
@@ -52,6 +55,8 @@ export function StudyGroupsView({
   members,
   notes,
   openCourses,
+  learningTracks = [],
+  onOpenSeries,
   onSelectRoom,
   onCreateRoom,
   onTogglePhase,
@@ -377,6 +382,45 @@ export function StudyGroupsView({
             </div>
           </div>
         </div>
+      )}
+
+      {learningTracks.length > 0 && (
+        <section style={{ marginBottom: 28 }}>
+          <h2 style={{ fontSize: 20, margin: "0 0 6px", display: "flex", alignItems: "center", gap: 8 }}>
+            <GraduationCap size={20} color="#05CBFD" /> Step-Wise Training Tracks (AI, ML, Networking & Cyber Security)
+          </h2>
+          <p style={{ margin: "0 0 12px", fontSize: 12.5, color: "var(--text-muted)" }}>
+            Structured step-by-step courses — click a track to start from Step 1 and advance cleanly.
+          </p>
+          <div className="media-grid wide-grid">
+            {learningTracks.map((track) => (
+              <div
+                key={track.seriesId}
+                className="media-card"
+                onClick={() => onOpenSeries?.(track)}
+              >
+                <div className="thumb-wrap ratio-wide">
+                  <SmartMediaImage
+                    src={track.posterUrl || track.backdropUrl}
+                    alt={track.title}
+                    category="Study"
+                    aspectClass="WIDESCREEN_16_9"
+                  />
+                  <div className="thumb-vignette" />
+                  <span className="card-micro-badge">
+                    {track.episodeCount} Steps
+                  </span>
+                </div>
+                <div style={{ padding: 12 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{track.title}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
+                    Step 1 → Step {track.episodeCount} • {track.language}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       <h2 style={{ fontSize: 20, margin: "0 0 12px", display: "flex", alignItems: "center", gap: 8 }}>

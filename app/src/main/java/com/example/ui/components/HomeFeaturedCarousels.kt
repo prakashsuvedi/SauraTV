@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -239,76 +240,170 @@ fun HomeTop10RankedRail(
         )
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             items(
                 items = top10.mapIndexed { idx, entry -> (idx + 1) to entry },
                 key = { (rank, entry) -> "top10_${rank}_${entry.channel.id}" }
             ) { (rank, item) ->
                 val ch = item.channel
-                Box(
+                val score = if (ch.imdbRating > 0f) {
+                    String.format(Locale.US, "%.1f", ch.imdbRating)
+                } else ch.formattedRating
+
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
-                        .width(178.dp)
-                        .height(176.dp)
                         .clickable { onCardClick(item) }
                         .testTag("top10_card_${ch.id}")
                 ) {
-                    // Giant Netflix-style outlined numeral behind poster edge
-                    Text(
-                        text = rank.toString(),
-                        style = MaterialTheme.typography.displayLarge.copy(
-                            fontSize = if (rank >= 10) 98.sp else 126.sp,
-                            lineHeight = 110.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = (-6).sp,
-                            drawStyle = Stroke(width = 5f)
-                        ),
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
-                        maxLines = 1,
+                    // Dedicated non-overlapping rank numeral gutter
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = if (rank >= 10) 0.dp else 4.dp, bottom = 0.dp)
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.14f)),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .width(114.dp)
-                            .aspectRatio(2f / 3f)
+                            .width(if (rank >= 10) 48.dp else 30.dp)
+                            .height(114.dp)
                     ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            ChannelMediaArtwork(
-                                logoUrl = ch.logoUrl,
-                                streamUrl = ch.streamUrl,
-                                fallbackRes = genreBackdropRes(ch),
-                                contentDescription = "$rank. ${ch.name}",
-                                aspectClass = MediaAspectClass.POSTER_2_3,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(Color.Transparent, Color(0xBD06070A))
-                                        )
+                        Text(
+                            text = rank.toString(),
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontSize = if (rank >= 10) 42.sp else 54.sp,
+                                lineHeight = 54.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = (-2.5).sp
+                            ),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = rank.toString(),
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontSize = if (rank >= 10) 42.sp else 54.sp,
+                                lineHeight = 54.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = (-2.5).sp,
+                                drawStyle = Stroke(width = 3.2f)
+                            ),
+                            color = if (rank <= 3) MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)
+                            else Color(0xFFB3C1D6),
+                            maxLines = 1
+                        )
+                    }
+
+                    // Native 16:9 widescreen card + crisp metadata footer (zero overlap or sliced text)
+                    Column(
+                        modifier = Modifier.width(204.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, Color(0x28FFFFFF)),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f)
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                if (ch.logoUrl.isNotBlank()) {
+                                    ChannelMediaArtwork(
+                                        logoUrl = ch.logoUrl,
+                                        streamUrl = ch.streamUrl,
+                                        fallbackRes = genreBackdropRes(ch),
+                                        contentDescription = "$rank. ${ch.name}",
+                                        aspectClass = MediaAspectClass.WIDESCREEN_16_9,
+                                        modifier = Modifier.fillMaxSize()
                                     )
-                            )
-                            val score = if (ch.imdbRating > 0f) {
-                                String.format(Locale.US, "%.1f", ch.imdbRating)
-                            } else ch.formattedRating
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(Color(0xFF161F30), Color(0xFF090D15))
+                                                )
+                                            )
+                                            .padding(10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = ch.name,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0.0f to Color.Transparent,
+                                                0.62f to Color.Transparent,
+                                                1.0f to Color(0x8806080F)
+                                            )
+                                        )
+                                )
+                                if (ch.qualityLabel.isNotBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(5.dp),
+                                        color = Color.Black.copy(alpha = 0.72f),
+                                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f)),
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp)
+                                    ) {
+                                        Text(
+                                            text = ch.qualityLabel.take(6),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "★ $score",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                fontWeight = FontWeight.ExtraBold,
-                                color = VerifiedEmerald,
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(horizontal = 7.dp, vertical = 6.dp)
+                                text = ch.name,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "★ $score",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = VerifiedEmerald
+                                )
+                                val meta = buildList {
+                                    if (ch.releaseYear > 0) add(ch.releaseYear.toString())
+                                    if (ch.language.isNotBlank()) add(ch.language)
+                                    else if (ch.category.isNotBlank()) add(ch.category)
+                                }.joinToString(" • ")
+                                if (meta.isNotBlank()) {
+                                    Text(
+                                        text = meta,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -876,6 +971,7 @@ fun HomeDailyHabitQuickBar(
                 accent = MaterialTheme.colorScheme.primary,
                 onClick = onLiveTvClick,
                 tag = "habit_live_tv",
+                compactVertical = true,
                 modifier = Modifier.weight(1f)
             )
             HabitShortcutTile(
@@ -885,6 +981,7 @@ fun HomeDailyHabitQuickBar(
                 accent = MaterialTheme.colorScheme.tertiary,
                 onClick = onNightStoriesClick,
                 tag = "habit_night_stories",
+                compactVertical = true,
                 modifier = Modifier.weight(1f)
             )
             HabitShortcutTile(
@@ -894,6 +991,7 @@ fun HomeDailyHabitQuickBar(
                 accent = MaterialTheme.colorScheme.secondary,
                 onClick = onKidsCornerClick,
                 tag = "habit_kids_corner",
+                compactVertical = true,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -905,6 +1003,7 @@ fun HomeDailyHabitQuickBar(
                 accent = VerifiedEmerald,
                 onClick = onSportsNewsClick,
                 tag = "habit_sports_news",
+                compactVertical = false,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -919,29 +1018,31 @@ private fun HabitShortcutTile(
     accent: Color,
     onClick: () -> Unit,
     tag: String,
+    compactVertical: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.4f)),
+        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.28f)),
         modifier = modifier
+            .heightIn(min = 56.dp)
             .minimumInteractiveComponentSize()
             .testTag(tag)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = accent,
-                modifier = Modifier.size(18.dp)
-            )
-            Column(modifier = Modifier.weight(1f)) {
+        if (compactVertical) {
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelMedium,
@@ -957,6 +1058,47 @@ private fun HabitShortcutTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+        } else {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = accent,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

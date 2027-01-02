@@ -47,6 +47,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -131,6 +132,7 @@ fun AdminStudioScreen(
 ) {
     val clipboard = LocalClipboardManager.current
     var selectedFilter by remember { mutableStateOf("CLOUD") }
+    var catalogSearch by rememberSaveable { mutableStateOf("") }
     var editingDraft by remember { mutableStateOf<StudioStreamDraft?>(null) }
     var pendingDeleteItem by remember { mutableStateOf<StudioStreamItem?>(null) }
     var showGrantAdminDialog by remember { mutableStateOf(false) }
@@ -147,11 +149,15 @@ fun AdminStudioScreen(
     val unreachableCount = remember(state.studioStreams) {
         state.studioStreams.count { it.channel.verificationStatus == VerificationStatus.UNREACHABLE.name }
     }
+    val liveWithBackupCount = remember(state.liveTvChannels) {
+        state.liveTvChannels.count { !it.channel.backupStreamUrl.isNullOrBlank() }
+    }
 
-    val filteredItems = remember(state.studioStreams, selectedFilter) {
-        when (selectedFilter) {
+    val filteredItems = remember(state.studioStreams, selectedFilter, catalogSearch) {
+        val base = when (selectedFilter) {
             "CLOUD" -> state.studioStreams.filter { it.scope != StreamScope.LOCAL_CURATED }
                 .ifEmpty { state.studioStreams }
+            "DISNEY_PD" -> state.studioStreams.filter { it.channel.id.startsWith("pd_disney_") }
             "NEEDS_FIX" -> state.studioStreams.filter {
                 it.channel.verificationStatus == VerificationStatus.UNREACHABLE.name
             }
@@ -160,6 +166,13 @@ fun AdminStudioScreen(
                 val type = ContentSourceType.fromName(selectedFilter)
                 state.studioStreams.filter { it.channel.contentType == type }
             }
+        }
+        val q = catalogSearch.trim().lowercase()
+        if (q.isEmpty()) base else base.filter {
+            it.channel.name.lowercase().contains(q) ||
+                it.channel.category.lowercase().contains(q) ||
+                it.channel.language.lowercase().contains(q) ||
+                it.channel.id.lowercase().contains(q)
         }
     }
 
@@ -255,7 +268,7 @@ fun AdminStudioScreen(
                                 Column {
                                     Text(
                                         text = when {
-                                            state.isGlobalAdmin -> "Admin Control Studio"
+                                            state.isGlobalAdmin -> "Superadmin CMS Console"
                                             state.isGuestMode -> "Guest Preview Studio"
                                             else -> "Creator Cloud Studio"
                                         },
@@ -281,7 +294,7 @@ fun AdminStudioScreen(
                             ) {
                                 Text(
                                     text = when {
-                                        state.isGlobalAdmin -> "ADMIN"
+                                        state.isGlobalAdmin -> "SUPERADMIN"
                                         state.isGuestMode -> "GUEST"
                                         else -> "PERSONAL"
                                     },
@@ -289,6 +302,32 @@ fun AdminStudioScreen(
                                     color = if (state.isGlobalAdmin) PrismAmber else AzureSignal,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Kids Default PIN: 1234",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "${com.example.data.model.ClassicDisneyCatalog.allClassics.size} Free Disney PD Classics",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VerifiedEmerald,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
@@ -337,6 +376,50 @@ fun AdminStudioScreen(
                             StudioMetricBox("Live TV", state.liveTvChannels.size.toString(), Modifier.weight(1f))
                             StudioMetricBox("YT / VOD", (state.youtubeChannels.size + state.vodChannels.size).toString(), Modifier.weight(1f))
                             StudioMetricBox("Cloud", cloudCount.toString(), Modifier.weight(1f))
+                        }
+
+                        // Stream Health & Failover Coverage
+                        val totalLive = state.liveTvChannels.size.coerceAtLeast(1)
+                        val backupFrac = (liveWithBackupCount.toFloat() / totalLive.toFloat()).coerceIn(0f, 1f)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("studio_failover_health_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Stream Failover Health",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "$liveWithBackupCount / ${state.liveTvChannels.size} backups (${(backupFrac * 100).toInt()}%)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (liveWithBackupCount > 0) VerifiedEmerald else WarningAmber,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { backupFrac.coerceAtLeast(0.02f) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(50)),
+                                    color = VerifiedEmerald,
+                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                                )
+                            }
                         }
 
                         // Quick Action Row
@@ -616,27 +699,40 @@ fun AdminStudioScreen(
                 }
             }
 
-            // Filter Strip
+            // Search + Filter Strip
             item {
-                val filterChips = listOf(
-                    "CLOUD" to "Cloud ($cloudCount)",
-                    "ALL" to "All (${state.studioStreams.size})",
-                    "NEEDS_FIX" to "Needs Fix ($unreachableCount)",
-                    ContentSourceType.LIVE_TV.name to "Live TV",
-                    ContentSourceType.YOUTUBE.name to "YouTube",
-                    ContentSourceType.VOD.name to "VOD",
-                    ContentSourceType.TIKTOK.name to "TikTok",
-                    ContentSourceType.RADIO_FM.name to "Radio FM",
-                    ContentSourceType.PODCAST.name to "Podcast"
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(filterChips) { (key, label) ->
-                        FilterChip(
-                            selected = selectedFilter == key,
-                            onClick = { selectedFilter = key },
-                            label = { Text(label) },
-                            modifier = Modifier.testTag("studio_filter_${key.lowercase()}")
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = catalogSearch,
+                        onValueChange = { catalogSearch = it },
+                        placeholder = { Text("Search catalog by title, language, category, or ID…") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("studio_catalog_search_input")
+                    )
+                    val filterChips = listOf(
+                        "CLOUD" to "Cloud ($cloudCount)",
+                        "ALL" to "All (${state.studioStreams.size})",
+                        "DISNEY_PD" to "Disney PD",
+                        "NEEDS_FIX" to "Needs Fix ($unreachableCount)",
+                        ContentSourceType.LIVE_TV.name to "Live TV",
+                        ContentSourceType.YOUTUBE.name to "YouTube",
+                        ContentSourceType.VOD.name to "VOD",
+                        ContentSourceType.TIKTOK.name to "TikTok",
+                        ContentSourceType.RADIO_FM.name to "Radio FM",
+                        ContentSourceType.PODCAST.name to "Podcast"
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(filterChips) { (key, label) ->
+                            FilterChip(
+                                selected = selectedFilter == key,
+                                onClick = { selectedFilter = key },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("studio_filter_${key.lowercase()}")
+                            )
+                        }
                     }
                 }
             }

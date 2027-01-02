@@ -53,15 +53,27 @@ class LiveSportsAndNewsService(
 
         private val ESPN_TARGETS = listOf(
             EspnTarget(
-                url = "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard",
-                sport = SportKind.FOOTBALL,
-                league = "Premier League",
+                url = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard",
+                sport = SportKind.BASKETBALL,
+                league = "NBA",
                 region = NewsRegionPillar.WEST
             ),
             EspnTarget(
-                url = "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard",
+                url = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard",
+                sport = SportKind.AMERICAN_FOOTBALL,
+                league = "NFL",
+                region = NewsRegionPillar.WEST
+            ),
+            EspnTarget(
+                url = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard",
+                sport = SportKind.HOCKEY,
+                league = "NHL",
+                region = NewsRegionPillar.WEST
+            ),
+            EspnTarget(
+                url = "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard",
                 sport = SportKind.FOOTBALL,
-                league = "UEFA Champions League",
+                league = "Premier League",
                 region = NewsRegionPillar.WEST
             ),
             EspnTarget(
@@ -71,9 +83,39 @@ class LiveSportsAndNewsService(
                 region = NewsRegionPillar.WEST
             ),
             EspnTarget(
-                url = "https://site.api.espn.com/apis/personalized/v2/scoreboard/header?sport=cricket&region=us&lang=en",
+                url = "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard",
+                sport = SportKind.FOOTBALL,
+                league = "Serie A",
+                region = NewsRegionPillar.WEST
+            ),
+            EspnTarget(
+                url = "https://site.api.espn.com/apis/site/v2/sports/soccer/ind.1/scoreboard",
+                sport = SportKind.FOOTBALL,
+                league = "Indian Super League",
+                region = NewsRegionPillar.INDIA
+            ),
+            EspnTarget(
+                url = "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard",
+                sport = SportKind.FOOTBALL,
+                league = "UEFA Champions League",
+                region = NewsRegionPillar.WEST
+            ),
+            EspnTarget(
+                url = "https://site.api.espn.com/apis/site/v2/sports/cricket/8044/scoreboard",
                 sport = SportKind.CRICKET,
-                league = "International Cricket",
+                league = "Big Bash League",
+                region = NewsRegionPillar.GLOBAL
+            ),
+            EspnTarget(
+                url = "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard",
+                sport = SportKind.MOTORSPORT,
+                league = "Formula 1",
+                region = NewsRegionPillar.GLOBAL
+            ),
+            EspnTarget(
+                url = "https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard",
+                sport = SportKind.TENNIS,
+                league = "ATP Tennis",
                 region = NewsRegionPillar.GLOBAL
             )
         )
@@ -114,16 +156,20 @@ class LiveSportsAndNewsService(
             else -> fallback
         }
 
-        private fun recommendSportQuery(sport: SportKind, region: NewsRegionPillar): String =
-            if (sport == SportKind.CRICKET) {
-                when (region) {
-                    NewsRegionPillar.NEPAL -> "nepal kantipur sports"
-                    NewsRegionPillar.INDIA -> "dd sports cricket india"
-                    else -> "cricket sports live"
-                }
-            } else {
-                "sports football live"
+        private fun recommendSportQuery(sport: SportKind, region: NewsRegionPillar): String = when (sport) {
+            SportKind.CRICKET -> when (region) {
+                NewsRegionPillar.NEPAL -> "nepal kantipur sports"
+                NewsRegionPillar.INDIA -> "dd sports cricket india"
+                else -> "cricket sports live"
             }
+            SportKind.BASKETBALL -> "nba basketball sports live"
+            SportKind.AMERICAN_FOOTBALL -> "nfl football sports live"
+            SportKind.HOCKEY -> "hockey nhl sports live"
+            SportKind.MOTORSPORT -> "racing motorsport f1 sports"
+            SportKind.TENNIS -> "tennis sports live"
+            SportKind.BASEBALL -> "baseball mlb sports live"
+            SportKind.FOOTBALL -> "sports football live"
+        }
 
         private fun recommendNewsQuery(region: NewsRegionPillar): String = when (region) {
             NewsRegionPillar.NEPAL -> "kantipur ap1 news24 nepal"
@@ -210,8 +256,8 @@ class LiveSportsAndNewsService(
                     title = title,
                     homeTeam = homeName,
                     awayTeam = awayName,
-                    homeScore = homeObj?.optString("score").orEmpty().ifBlank { defaultScore },
-                    awayScore = awayObj?.optString("score").orEmpty().ifBlank { defaultScore },
+                    homeScore = if (statusState == MatchStatusState.UPCOMING) "-" else homeObj?.optString("score").orEmpty().ifBlank { defaultScore },
+                    awayScore = if (statusState == MatchStatusState.UPCOMING) "-" else awayObj?.optString("score").orEmpty().ifBlank { defaultScore },
                     homeAbbr = homeTeamObj?.optString("abbreviation").orEmpty().ifBlank { homeName.take(3) }.uppercase(),
                     awayAbbr = awayTeamObj?.optString("abbreviation").orEmpty().ifBlank { awayName.take(3) }.uppercase(),
                     statusState = statusState,
@@ -360,7 +406,8 @@ class LiveSportsAndNewsService(
                                     if (href.startsWith("http")) link = href
                                 } else if (name == "media:thumbnail" || name == "media:content" || name == "enclosure") {
                                     val urlAttr = parser.getAttributeValue(null, "url").orEmpty()
-                                    if (urlAttr.startsWith("http") && imageUrl.isBlank()) imageUrl = urlAttr
+                                    val isPixel = Regex("pixel|1x1|spacer|tracking|beacon", RegexOption.IGNORE_CASE).containsMatchIn(urlAttr)
+                                    if (urlAttr.startsWith("http") && !isPixel && imageUrl.isBlank()) imageUrl = urlAttr
                                 }
                             }
                         }
@@ -454,7 +501,9 @@ class LiveSportsAndNewsService(
             }
         }
         val cricinfoJob = async {
-            val xml = fetchBodyOrNull("https://www.espncricinfo.com/rss/livescores.xml") ?: return@async emptyList<LiveMatchEvent>()
+            val xml = fetchBodyOrNull("https://static.cricinfo.com/rss/livescores.xml")
+                ?: fetchBodyOrNull("https://www.espncricinfo.com/rss/livescores.xml")
+                ?: return@async emptyList<LiveMatchEvent>()
             parseCricinfoRssXml(xml)
         }
         val newsJobs = NEWS_TARGETS.map { feed ->

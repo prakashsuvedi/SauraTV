@@ -73,10 +73,14 @@ import com.example.ui.theme.VerifiedEmerald
 import kotlinx.coroutines.delay
 
 private enum class AndroidSportFilter(val label: String) {
-    ALL("All Matches"),
+    ALL("All"),
     LIVE("Live Now"),
     CRICKET("Cricket"),
-    FOOTBALL("Football")
+    FOOTBALL("Football"),
+    BASKETBALL("NBA"),
+    AMERICAN_FOOTBALL("NFL"),
+    HOCKEY("NHL"),
+    OTHER("F1 & Tennis")
 }
 
 private enum class AndroidNewsFilter(val label: String, val region: NewsRegionPillar?) {
@@ -171,6 +175,10 @@ fun SportsNewsScreen(
                     AndroidSportFilter.LIVE -> m.statusState == MatchStatusState.LIVE
                     AndroidSportFilter.CRICKET -> m.sport == SportKind.CRICKET
                     AndroidSportFilter.FOOTBALL -> m.sport == SportKind.FOOTBALL
+                    AndroidSportFilter.BASKETBALL -> m.sport == SportKind.BASKETBALL
+                    AndroidSportFilter.AMERICAN_FOOTBALL -> m.sport == SportKind.AMERICAN_FOOTBALL
+                    AndroidSportFilter.HOCKEY -> m.sport == SportKind.HOCKEY
+                    AndroidSportFilter.OTHER -> m.sport == SportKind.MOTORSPORT || m.sport == SportKind.TENNIS || m.sport == SportKind.BASEBALL
                 }
             }
         }
@@ -360,7 +368,7 @@ fun SportsNewsScreen(
                         item(key = "sports_header") {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "Live Cricket & Football Scoreboards",
+                                    text = "Live Multi-Sport Scoreboards (ESPN & Cricinfo)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -502,7 +510,7 @@ private fun LiveMatchScoreCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = match.league,
+                        text = "${match.sport.label} • ${match.league} • ${match.sourceName}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -537,9 +545,10 @@ private fun LiveMatchScoreCard(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = match.homeScore,
+                    text = if (match.statusState == MatchStatusState.UPCOMING) "vs" else match.homeScore,
                     style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = if (match.statusState == MatchStatusState.UPCOMING) FontWeight.Medium else FontWeight.ExtraBold,
+                    color = if (match.statusState == MatchStatusState.UPCOMING) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                 )
             }
             Row(
@@ -556,9 +565,10 @@ private fun LiveMatchScoreCard(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = match.awayScore,
-                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.ExtraBold
+                    text = if (match.statusState == MatchStatusState.UPCOMING) match.statusDetail else match.awayScore,
+                    style = if (match.statusState == MatchStatusState.UPCOMING) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = if (match.statusState == MatchStatusState.UPCOMING) FontWeight.SemiBold else FontWeight.ExtraBold,
+                    color = if (match.statusState == MatchStatusState.UPCOMING) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                 )
             }
 

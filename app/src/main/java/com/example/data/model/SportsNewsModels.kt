@@ -2,7 +2,13 @@ package com.example.data.model
 
 enum class SportKind(val label: String) {
     CRICKET("Cricket"),
-    FOOTBALL("Football")
+    FOOTBALL("Football"),
+    BASKETBALL("Basketball"),
+    AMERICAN_FOOTBALL("NFL"),
+    HOCKEY("NHL"),
+    BASEBALL("MLB"),
+    MOTORSPORT("F1"),
+    TENNIS("Tennis")
 }
 
 enum class MatchStatusState(val label: String) {

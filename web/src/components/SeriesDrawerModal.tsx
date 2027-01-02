@@ -14,6 +14,7 @@ interface SeriesDrawerModalProps {
   followedIds: Set<string>;
   onClose: () => void;
   onPlayEpisode: (ep: CatalogItem) => void;
+  onToggleEpisodeComplete?: (ep: CatalogItem, completed: boolean) => void;
   onToggleFollow: (id: string, label: string) => void;
   onShare: (title: string, id: string) => void;
 }
@@ -24,6 +25,7 @@ export function SeriesDrawerModal({
   followedIds,
   onClose,
   onPlayEpisode,
+  onToggleEpisodeComplete,
   onToggleFollow,
   onShare,
 }: SeriesDrawerModalProps) {
@@ -33,28 +35,58 @@ export function SeriesDrawerModal({
   const isClassicChrono = useMemo(() => {
     if (!show) return false;
     return (
+      show.seriesKind === "CLASSIC_COMEDY" ||
       show.seriesId.startsWith("arc_series_") ||
       show.seriesId === "series_yt_mrbean" ||
       /chaplin|keaton|stooges|slapstick|mr\s*bean/i.test(show.title)
     );
   }, [show]);
 
-  useEffect(() => {
-    if (show) {
-      setEpSort(isClassicChrono ? "OLDEST" : "EP_ASC");
-    }
-  }, [show, isClassicChrono]);
+  const isCrimeYearWise = show?.seriesKind === "CRIME_ANTHOLOGY";
 
   const seasons = useMemo(() => {
     if (!show) return [1];
     const set = new Set(show.episodes.map((e) => e.seasonNumber || 1));
-    return Array.from(set).sort((a, b) => a - b);
-  }, [show]);
+    const arr = Array.from(set).sort((a, b) => a - b);
+    return isCrimeYearWise ? arr.reverse() : arr;
+  }, [show, isCrimeYearWise]);
+
+  useEffect(() => {
+    if (show) {
+      setEpSort(isClassicChrono ? "OLDEST" : "EP_ASC");
+      setSelectedSeason(seasons[0] ?? 1);
+    }
+  }, [show, isClassicChrono, seasons]);
 
   if (!show) return null;
 
   const activeSeason = seasons.includes(selectedSeason) ? selectedSeason : seasons[0];
   const baseEpisodes = show.episodes.filter((e) => (e.seasonNumber || 1) === activeSeason);
+  const seasonLabel = (s: number) => {
+    const custom = show.seasonLabels?.[String(s)];
+    if (custom) return custom;
+    if (s >= 1900 && s <= 2100) return `Year ${s}`;
+    return `Season ${s}`;
+  };
+  const isLearningTrack = show.seriesKind === "LEARNING_TRACK";
+  const seriesKindBadge =
+    show.seriesKind === "DEVOTIONAL_EPIC"
+      ? "🕉️ Devotional Epic"
+      : show.seriesKind === "CRIME_ANTHOLOGY"
+        ? "🕵️ Crime Anthology • Year-Wise"
+        : show.seriesKind === "HORROR_ANTHOLOGY"
+          ? "👻 Horror Anthology"
+          : show.seriesKind === "KIDS_SERIES"
+            ? "🧸 Kids Series Playlist"
+            : show.seriesKind === "EARLY_CINEMA_DOC"
+              ? "🎬 Early Cinema Milestones"
+              : show.seriesKind === "LEARNING_TRACK"
+                ? "🎓 Step-Wise Training Track"
+                : show.seriesKind === "DOCUMENTARY_SERIES"
+                  ? "🌍 Documentary Playlist"
+                  : show.seriesKind === "CLASSIC_COMEDY"
+                    ? "🎭 Comedy Series"
+                    : "📺 Series Playlist";
   const visibleEpisodes = [...baseEpisodes].sort((a, b) => {
     switch (epSort) {
       case "NEWEST":
@@ -117,8 +149,9 @@ export function SeriesDrawerModal({
               <span className="badge verified">
                 <FlagBadge code={regionFlagCode(show.regionPillar)} countryName={regionLabel(show.regionPillar)} showLabel size={13} />
               </span>
+              <span className="badge quality">{seriesKindBadge}</span>
               <span className="badge quality">
-                {show.seasonCount}S • {show.episodeCount} Episodes
+                {show.seasonCount} {isCrimeYearWise ? (show.seasonCount === 1 ? "Year" : "Years") : "S"} • {show.episodeCount} Episodes
               </span>
               {yearRange && <span className="badge quality">{yearRange}</span>}
               <span className="badge quality">Value {Math.round(show.valueScore)}</span>
@@ -138,7 +171,11 @@ export function SeriesDrawerModal({
                   }}
                 >
                   <Play size={14} fill="currentColor" />
-                  {watchedCount > 0 ? `Resume Ep ${nextUp.episodeNumber || 1}` : "Start Watching"}
+                  {watchedCount > 0
+                    ? `Resume ${isLearningTrack ? "Step" : "Ep"} ${nextUp.episodeNumber || 1}`
+                    : isLearningTrack
+                      ? "Start Step 1"
+                      : "Start Watching"}
                 </button>
               )}
               {visibleEpisodes.length > 1 && (
@@ -203,16 +240,19 @@ export function SeriesDrawerModal({
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {seasons.length > 1 &&
-                seasons.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className={`pill-btn compact ${activeSeason === s ? "primary" : ""}`}
-                    onClick={() => setSelectedSeason(s)}
-                  >
-                    Season {s}
-                  </button>
-                ))}
+                seasons.map((s) => {
+                  const epCount = show.episodes.filter((e) => (e.seasonNumber || 1) === s).length;
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      className={`pill-btn compact ${activeSeason === s ? "primary" : ""}`}
+                      onClick={() => setSelectedSeason(s)}
+                    >
+                      {seasonLabel(s)} ({epCount})
+                    </button>
+                  );
+                })}
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {(
@@ -279,7 +319,7 @@ export function SeriesDrawerModal({
                     <div className="card-title" style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       {done && <CheckCircle2 size={13} color="#22C58B" />}
                       <span style={{ color: "var(--accent-soft)", fontSize: 12 }}>
-                        E{ep.episodeNumber || idx + 1}
+                        {isLearningTrack ? `Step ${ep.episodeNumber || idx + 1}` : `E${ep.episodeNumber || idx + 1}`}
                       </span>
                       {ep.releaseYear > 0 && (
                         <span
@@ -299,6 +339,23 @@ export function SeriesDrawerModal({
                     </div>
                     <div className="card-meta">{ep.durationLabel || "Episode"} • {ep.qualityLabel}</div>
                   </div>
+                  {onToggleEpisodeComplete && (
+                    <button
+                      type="button"
+                      className={`pill-btn compact ${done ? "primary" : ""}`}
+                      aria-label={done ? `Mark ${ep.name} incomplete` : `Mark ${ep.name} complete`}
+                      title={done ? "Completed (click to undo)" : "Mark complete"}
+                      data-testid={`toggle-complete-${ep.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleEpisodeComplete(ep, !done);
+                      }}
+                      style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4 }}
+                    >
+                      <CheckCircle2 size={14} color={done ? "#FFFFFF" : "#22C58B"} />
+                      {done ? "Done" : "Mark"}
+                    </button>
+                  )}
                   <Play size={16} color="var(--accent)" />
                 </div>
               );

@@ -629,6 +629,9 @@ private fun VyoraAppShell(
                                 onVoteHelpfulReview = { sId, ownerUid ->
                                     viewModel.voteHelpfulReview(sId, ownerUid)
                                 },
+                                onToggleEpisodeComplete = { ch, completed ->
+                                    viewModel.toggleEpisodeComplete(ch, completed)
+                                },
                                 offlineAudioStates = offlineAudioStates,
                                 onDownloadAudioStory = { show, ep ->
                                     viewModel.downloadAudioStory(show, ep)

@@ -1,5 +1,13 @@
 export type RegionPillar = "NEPAL" | "INDIA" | "WEST" | "GLOBAL";
-export type SportKind = "CRICKET" | "FOOTBALL";
+export type SportKind =
+  | "CRICKET"
+  | "FOOTBALL"
+  | "BASKETBALL"
+  | "AMERICAN_FOOTBALL"
+  | "HOCKEY"
+  | "BASEBALL"
+  | "MOTORSPORT"
+  | "TENNIS";
 export type MatchStatusState = "LIVE" | "UPCOMING" | "FINAL";
 
 export interface LiveMatchEvent {
@@ -84,14 +92,20 @@ function tagAttr(block: string, tagName: string, attrName: string): string {
   return m?.[1] ? decodeFeedText(m[1]) : "";
 }
 
+function isTrackingPixelUrl(url: string): boolean {
+  const low = url.toLowerCase();
+  return /pixel|1x1|spacer|tracking|beacon|npr-rss-pixel|doubleclick/.test(low);
+}
+
 function extractRssImage(block: string): string {
   const media =
     tagAttr(block, "media:thumbnail", "url") ||
     tagAttr(block, "media:content", "url") ||
     tagAttr(block, "enclosure", "url");
-  if (media && /^https?:\/\//i.test(media)) return media;
+  if (media && /^https?:\/\//i.test(media) && !isTrackingPixelUrl(media)) return media;
   const imgInDesc = /<img[^>]+src=["'](https?:\/\/[^"']+)["']/i.exec(block);
-  return imgInDesc?.[1] || "";
+  const candidate = imgInDesc?.[1] || "";
+  return candidate && !isTrackingPixelUrl(candidate) ? candidate : "";
 }
 
 function parseIsoOrNow(raw: string): string {
@@ -122,14 +136,28 @@ function inferSportsRegion(text: string, fallback: RegionPillar = "GLOBAL"): Reg
 }
 
 function recommendChannelQueryForSport(sport: SportKind, region: RegionPillar): string {
-  if (sport === "CRICKET") {
-    return region === "NEPAL"
-      ? "nepal kantipur sports"
-      : region === "INDIA"
-      ? "dd sports cricket india"
-      : "cricket sports live";
+  switch (sport) {
+    case "CRICKET":
+      return region === "NEPAL"
+        ? "nepal kantipur sports"
+        : region === "INDIA"
+        ? "dd sports cricket india"
+        : "cricket sports live";
+    case "BASKETBALL":
+      return "nba basketball sports live";
+    case "AMERICAN_FOOTBALL":
+      return "nfl football sports live";
+    case "HOCKEY":
+      return "hockey nhl sports live";
+    case "MOTORSPORT":
+      return "racing motorsport f1 sports";
+    case "TENNIS":
+      return "tennis sports live";
+    case "BASEBALL":
+      return "baseball mlb sports live";
+    default:
+      return region === "INDIA" ? "dd sports football india" : "sports football live";
   }
-  return region === "WEST" ? "sports football live" : "sports live";
 }
 
 function recommendChannelQueryForNews(region: RegionPillar): string {
@@ -226,8 +254,8 @@ export function parseEspnScoreboardEvents(
         title,
         homeTeam,
         awayTeam,
-        homeScore: String(home?.score ?? (statusState === "UPCOMING" ? "-" : "0")),
-        awayScore: String(away?.score ?? (statusState === "UPCOMING" ? "-" : "0")),
+        homeScore: statusState === "UPCOMING" ? "-" : String(home?.score ?? "0"),
+        awayScore: statusState === "UPCOMING" ? "-" : String(away?.score ?? "0"),
         homeAbbr,
         awayAbbr,
         statusState,
@@ -360,15 +388,27 @@ export async function crawlSportsAndBreakingNews(): Promise<{
 
   const espnTargets: Array<{ url: string; sport: SportKind; league: string; region: RegionPillar }> = [
     {
-      url: "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard",
-      sport: "FOOTBALL",
-      league: "Premier League",
+      url: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard",
+      sport: "BASKETBALL",
+      league: "NBA",
       region: "WEST",
     },
     {
-      url: "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard",
+      url: "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard",
+      sport: "AMERICAN_FOOTBALL",
+      league: "NFL",
+      region: "WEST",
+    },
+    {
+      url: "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard",
+      sport: "HOCKEY",
+      league: "NHL",
+      region: "WEST",
+    },
+    {
+      url: "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard",
       sport: "FOOTBALL",
-      league: "UEFA Champions League",
+      league: "Premier League",
       region: "WEST",
     },
     {
@@ -378,9 +418,45 @@ export async function crawlSportsAndBreakingNews(): Promise<{
       region: "WEST",
     },
     {
-      url: "https://site.api.espn.com/apis/personalized/v2/scoreboard/header?sport=cricket&region=us&lang=en",
+      url: "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard",
+      sport: "FOOTBALL",
+      league: "Serie A",
+      region: "WEST",
+    },
+    {
+      url: "https://site.api.espn.com/apis/site/v2/sports/soccer/ind.1/scoreboard",
+      sport: "FOOTBALL",
+      league: "Indian Super League",
+      region: "INDIA",
+    },
+    {
+      url: "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard",
+      sport: "FOOTBALL",
+      league: "UEFA Champions League",
+      region: "WEST",
+    },
+    {
+      url: "https://site.api.espn.com/apis/site/v2/sports/cricket/8044/scoreboard",
       sport: "CRICKET",
-      league: "International Cricket",
+      league: "Big Bash League",
+      region: "GLOBAL",
+    },
+    {
+      url: "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard",
+      sport: "MOTORSPORT",
+      league: "Formula 1",
+      region: "GLOBAL",
+    },
+    {
+      url: "https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard",
+      sport: "TENNIS",
+      league: "ATP Tennis",
+      region: "GLOBAL",
+    },
+    {
+      url: "https://site.api.espn.com/apis/site/v2/sports/tennis/wta/scoreboard",
+      sport: "TENNIS",
+      league: "WTA Tennis",
       region: "GLOBAL",
     },
   ];
@@ -397,12 +473,14 @@ export async function crawlSportsAndBreakingNews(): Promise<{
       });
     }),
     (async () => {
-      const xml = await fetchTextSafe("https://www.espncricinfo.com/rss/livescores.xml", 8000);
+      const xml =
+        (await fetchTextSafe("https://static.cricinfo.com/rss/livescores.xml", 8000)) ||
+        (await fetchTextSafe("https://www.espncricinfo.com/rss/livescores.xml", 8000));
       const parsed = xml ? parseCricinfoLiveScoresRss(xml) : [];
       allMatches.push(...parsed);
       statuses.push({
         source: "ESPNcricinfo:LiveRSS",
-        ok: xml !== null,
+        ok: xml !== null && parsed.length > 0,
         count: parsed.length,
       });
     })(),
@@ -422,7 +500,7 @@ export async function crawlSportsAndBreakingNews(): Promise<{
       if (rDiff !== 0) return rDiff;
       return Date.parse(b.startTimeIso) - Date.parse(a.startTimeIso);
     })
-    .slice(0, 60);
+    .slice(0, 80);
 
   const newsFeeds: Array<{ name: string; url: string; region: RegionPillar; categoryTag: string }> = [
     { name: "OnlineKhabar Nepal", url: "https://english.onlinekhabar.com/feed", region: "NEPAL", categoryTag: "Nepal" },

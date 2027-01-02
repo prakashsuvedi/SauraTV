@@ -62,9 +62,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import com.example.data.model.ChannelEntity
 import com.example.data.model.ChannelWithPrograms
 import com.example.data.model.DailyHabitStats
+import com.example.data.model.DiscoveryHelpers
 import com.example.data.model.MediaReviewEntryDoc
 import com.example.data.model.ReleaseRadarItem
 import com.example.data.model.StudyGroupRoomDoc
@@ -736,3 +738,127 @@ fun HomeReviewsPreviewRail(
         }
     }
 }
+
+@Composable
+fun HomeSpiritualAndYogaRail(
+    items: List<ChannelWithPrograms>,
+    onCardClick: (ChannelEntity) -> Unit,
+    onSeeAllClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (items.isEmpty()) return
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("home_spiritual_yoga_section"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FeaturedCarouselHeader(
+            title = "Spiritual Darshan & Mindful Yoga",
+            subtitle = "Pashupatinath live, sacred Aarti, Buddhist chants & daily yoga",
+            actionLabel = "All Sacred",
+            onActionClick = onSeeAllClick,
+            actionTag = "see_all_spiritual_yoga"
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(items.take(10), key = { "home_sp_${it.channel.id}" }) { entry ->
+                val ch = entry.channel
+                Card(
+                    modifier = Modifier
+                        .width(220.dp)
+                        .clickable { onCardClick(ch) }
+                        .testTag("home_sp_card_${ch.id}"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    border = BorderStroke(1.dp, Color(0x2EFFFFFF))
+                ) {
+                    Column {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(124.dp)
+                        ) {
+                            ChannelMediaArtwork(
+                                logoUrl = ch.logoUrl,
+                                streamUrl = ch.streamUrl,
+                                fallbackRes = genreBackdropRes(ch),
+                                contentDescription = ch.name,
+                                aspectClass = MediaAspectClass.WIDESCREEN_16_9,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xCC09121D),
+                                border = BorderStroke(0.5.dp, Color(0x4038BDF8)),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp)
+                            ) {
+                                Text(
+                                    text = if (DiscoveryHelpers.isSpiritualDevotional(ch)) "🕉️ Devotional" else "🧘 Wellness",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF7DD3FC),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                            if (ch.durationLabel.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color(0xCC000000),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                ) {
+                                    Text(
+                                        text = ch.durationLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = ch.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = ch.sourceOrigin,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "★ ${String.format(Locale.US, "%.1f", ch.ratingScore)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -17,6 +17,11 @@ import {
   getPakistaniAndKDramaSeriesGroups,
   getSouthIndianHindiDubMovies,
 } from "../server/regionalCuratedCatalog.js";
+import {
+  getCuratedLogicalPlaylists,
+  SERIES_KIND_OVERRIDES,
+  SERIES_SEASON_LABELS,
+} from "../server/curatedPlaylists.js";
 import type {
   BreakingHeadlineItem,
   CatalogItem,
@@ -260,7 +265,8 @@ async function main() {
   const nepalOfficialLive = getNepalOfficialFallbackLiveChannels();
   const southHindiDubs = getSouthIndianHindiDubMovies();
   const dramaSeriesBundle = getPakistaniAndKDramaSeriesGroups();
-  for (const item of [...nepalOfficialLive, ...southHindiDubs, ...dramaSeriesBundle.episodes]) {
+  const logicalPlaylists = getCuratedLogicalPlaylists();
+  for (const item of [...nepalOfficialLive, ...southHindiDubs, ...dramaSeriesBundle.episodes, ...logicalPlaylists]) {
     const e = enrichItem(item);
     mergedMap.set(e.id, e);
   }
@@ -269,7 +275,10 @@ async function main() {
     if (!mergedMap.has(e.id)) mergedMap.set(e.id, e);
   }
 
-  const allItems = Array.from(mergedMap.values());
+  const BANNED_RE = /\b(child\s+molester|pedophil|incest|bestiality|snuff|porn|xxx|erotic)\b/i;
+  const allItems = Array.from(mergedMap.values()).filter(
+    (i) => i.id !== "ia_CHILD" && !BANNED_RE.test(`${i.id} ${i.name} ${i.description || ""}`)
+  );
 
   // 0. LIVE HEALTH GATE: purge dead/no-CORS HLS streams and embed-blocked YouTube videos automatically
   async function runPool<T, R>(list: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -378,7 +387,7 @@ async function main() {
     460
   );
 
-  // 5. SERIES SHOW GROUPS (grouped by show instead of scattered episodes!)
+  // 5. SERIES SHOW GROUPS (grouped by show + devotional epics + year-wise crime + documentary playlists!)
   const seriesEpisodesPool = cinemaPool.filter(
     (i) =>
       Boolean(i.seriesId) ||
@@ -386,7 +395,10 @@ async function main() {
         `${i.name} ${i.category} ${i.genresCsv}`
       )
   );
-  const seriesGroups = groupSeriesShows(seriesEpisodesPool.filter((e) => Boolean(e.seriesId)));
+  const seriesGroups = groupSeriesShows(seriesEpisodesPool.filter((e) => Boolean(e.seriesId)), {
+    seasonLabelsMap: SERIES_SEASON_LABELS,
+    kindOverrides: SERIES_KIND_OVERRIDES,
+  });
   const seriesBlended = equalQuotaBlend(
     seriesGroups,
     (s) => s.regionPillar,

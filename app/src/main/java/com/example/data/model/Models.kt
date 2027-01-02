@@ -466,10 +466,34 @@ data class SeriesGroup(
     val imdbRating: Float = 0f,
     val rottenTomatoesScore: Int = 0,
     val acclaimBadge: String = "",
-    val curatedRank: Int = 999
+    val curatedRank: Int = 999,
+    val seriesKind: String = "",
+    val seasonLabels: Map<Int, String> = emptyMap()
 ) {
     val seasons: List<Int>
-        get() = episodes.map { it.channel.seasonNumber.coerceAtLeast(1) }.distinct().sorted()
+        get() {
+            val base = episodes.map { it.channel.seasonNumber.coerceAtLeast(1) }.distinct().sorted()
+            return if (seriesKind == "CRIME_ANTHOLOGY") base.reversed() else base
+        }
+
+    fun seasonDisplayLabel(season: Int): String {
+        seasonLabels[season]?.let { return it }
+        if (season in 1900..2100) return "Year $season"
+        return "Season $season"
+    }
+
+    val kindBadgeLabel: String
+        get() = when (seriesKind) {
+            "DEVOTIONAL_EPIC" -> "🕉️ Devotional Epic"
+            "CRIME_ANTHOLOGY" -> "🕵️ Crime • Year-Wise"
+            "HORROR_ANTHOLOGY" -> "👻 Horror Anthology"
+            "KIDS_SERIES" -> "🧸 Kids Series"
+            "EARLY_CINEMA_DOC" -> "🎬 Early Cinema"
+            "LEARNING_TRACK" -> "🎓 Training Track"
+            "DOCUMENTARY_SERIES" -> "🌍 Documentary Playlist"
+            "CLASSIC_COMEDY" -> "🎭 Comedy Series"
+            else -> "Series Playlist"
+        }
 
     val hasCriticalAcclaim: Boolean
         get() = imdbRating > 0f || rottenTomatoesScore > 0 || acclaimBadge.isNotBlank()

@@ -32,7 +32,8 @@ export type NavTab =
   | "WATCHLIST"
   | "PROFILE"
   | "STUDIO"
-  | "SETTINGS";
+  | "SETTINGS"
+  | "SPIRITUAL";
 
 export type MediaAspectClass =
   | "POSTER_2_3"
@@ -132,6 +133,17 @@ export interface CriticReviewFeedItem {
   upvotes?: number;
 }
 
+export type SeriesKind =
+  | "DEVOTIONAL_EPIC"
+  | "CRIME_ANTHOLOGY"
+  | "HORROR_ANTHOLOGY"
+  | "KIDS_SERIES"
+  | "DRAMA_SERIES"
+  | "DOCUMENTARY_SERIES"
+  | "EARLY_CINEMA_DOC"
+  | "LEARNING_TRACK"
+  | "CLASSIC_COMEDY";
+
 export interface SeriesShowGroup {
   seriesId: string;
   title: string;
@@ -147,6 +159,8 @@ export interface SeriesShowGroup {
   episodeCount: number;
   seasonCount: number;
   description: string;
+  seriesKind?: SeriesKind;
+  seasonLabels?: Record<string, string>;
   episodes: CatalogItem[];
 }
 
@@ -431,7 +445,15 @@ export interface ReminderItem {
   startTimeMillis: number;
 }
 
-export type SportKind = "CRICKET" | "FOOTBALL";
+export type SportKind =
+  | "CRICKET"
+  | "FOOTBALL"
+  | "BASKETBALL"
+  | "AMERICAN_FOOTBALL"
+  | "HOCKEY"
+  | "BASEBALL"
+  | "MOTORSPORT"
+  | "TENNIS";
 export type MatchStatusState = "LIVE" | "UPCOMING" | "FINAL";
 
 export interface LiveMatchEvent {

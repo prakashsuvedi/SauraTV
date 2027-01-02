@@ -384,7 +384,9 @@ class ExampleUnitTest {
         assertTrue(HomeSection.CARTOONS_KIDS in sections)
         assertTrue(HomeSection.AUDIO_HUB in sections)
         assertTrue(HomeSection.STORIES in sections)
-        assertEquals(16, sections.size)
+        assertTrue(HomeSection.SPIRITUAL_DEVOTIONAL in sections)
+        assertTrue(HomeSection.YOGA_WELLNESS in sections)
+        assertEquals(18, sections.size)
     }
 
     @Test
@@ -1216,7 +1218,7 @@ class ExampleUnitTest {
         val trueCrime = podcasts.filter { DiscoveryHelpers.matchesPodcastTopic(it.channel, PodcastTopicCategory.TRUE_CRIME) }
         assertEquals(counts[PodcastTopicCategory.TRUE_CRIME], trueCrime.size)
 
-        assertEquals(9, ViewerExperienceType.entries.size)
+        assertEquals(11, ViewerExperienceType.entries.size)
         assertTrue(ViewerExperienceType.entries.all { it.label.isNotBlank() && it.tagline.isNotBlank() })
     }
 

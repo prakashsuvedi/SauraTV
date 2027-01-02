@@ -930,3 +930,52 @@ export async function postStudyNoteCloud(
   if (input.streamId) payload.streamId = input.streamId.slice(0, 128);
   await setDoc(doc(db, "study_groups", safeId, "notes", noteId), payload);
 }
+
+export async function deleteManagedOrPersonalStreamCloud(
+  uid: string,
+  streamId: string,
+  target: "personal" | "managed"
+): Promise<void> {
+  if (!db || !uid) throw new Error("Sign in with Google to delete cloud streams.");
+  const safeId = sanitizeFirestoreId(streamId, target === "managed" ? "adm" : "usr");
+  const ref =
+    target === "managed"
+      ? doc(db, "managed_streams", safeId)
+      : doc(db, "users", uid, "personal_streams", safeId);
+  await deleteDoc(ref);
+}
+
+export async function toggleManagedStreamFlagCloud(
+  streamId: string,
+  patch: {
+    published?: boolean;
+    featured?: boolean;
+    editorialSlot?: CatalogItem["editorialSlot"];
+    healthStatus?: CatalogItem["healthStatus"];
+  }
+): Promise<void> {
+  if (!db) throw new Error("Firebase is not configured.");
+  const safeId = sanitizeFirestoreId(streamId, "adm");
+  const ref = doc(db, "managed_streams", safeId);
+  await updateDoc(ref, {
+    ...patch,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteCommunityReviewAdminCloud(
+  streamId: string,
+  reviewOwnerUid: string
+): Promise<void> {
+  if (!db) throw new Error("Firebase is not configured.");
+  const safeStreamId = sanitizeFirestoreId(streamId, "rev");
+  const safeUid = sanitizeFirestoreId(reviewOwnerUid, "usr");
+  await deleteDoc(doc(db, "media_reviews", safeStreamId, "reviews", safeUid));
+}
+
+export async function deleteStudyGroupAdminCloud(groupId: string): Promise<void> {
+  if (!db) throw new Error("Firebase is not configured.");
+  const safeId = sanitizeFirestoreId(groupId, "grp");
+  await deleteDoc(doc(db, "study_groups", safeId));
+}
+

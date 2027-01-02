@@ -509,7 +509,9 @@ export function RealAudioStoriesPanel({
         </div>
 
         <div style={{ display: "grid", gap: 10, minWidth: 0 }}>
-          {selectedShow.episodes.map((ep, epIndex) => {
+          {[...selectedShow.episodes]
+            .sort((a, b) => (Date.parse(b.publishedAtIso || "") || 0) - (Date.parse(a.publishedAtIso || "") || 0))
+            .map((ep, epIndex) => {
             const isLoaded = activeAudio?.id === ep.id;
             const isActivelyPlaying = isLoaded && isAudioPlaying;
             const prog = audioProgress[ep.id];
@@ -553,8 +555,21 @@ export function RealAudioStoriesPanel({
                   }}
                 >
                   <div style={{ flex: "1 1 260px", minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: 14.5, color: "var(--text)", overflowWrap: "anywhere" }}>
-                      {ep.title}
+                    <div style={{ fontWeight: 700, fontSize: 14.5, color: "var(--text)", overflowWrap: "anywhere", display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 800,
+                          color: "var(--accent)",
+                          background: "color-mix(in srgb, var(--accent) 14%, transparent)",
+                          padding: "2px 7px",
+                          borderRadius: 999,
+                          flexShrink: 0,
+                        }}
+                      >
+                        Ep {selectedShow.episodes.length - epIndex}
+                      </span>
+                      <span>{ep.title}</span>
                     </div>
                     <div
                       style={{
