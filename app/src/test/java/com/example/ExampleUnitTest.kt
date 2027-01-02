@@ -1712,11 +1712,12 @@ class ExampleUnitTest {
 
         val oldClassic = makeChannel("old_1922", "Nosferatu 1922", 1922, 7.9f, "English", "de", "Horror,Classic")
         val nepali2024 = makeChannel("np_2024", "Purna Bahadur Ko Sarangi", 2024, 8.9f, "Nepali", "np", "Drama,Nepali")
-        val hindiSeries = makeChannel("hi_thriller_s1", "Paatal Lok Style Thriller", 2024, 8.6f, "Hindi", "in", "Thriller,Crime,Hindi", isSeries = true)
+        val hindiMovie = makeChannel("hi_thriller_2024", "Drishyam Style Thriller", 2024, 8.6f, "Hindi", "in", "Thriller,Crime,Hindi")
+        val hindiSeriesEp = makeChannel("hi_thriller_s1", "Paatal Lok Style Thriller", 2024, 8.9f, "Hindi", "in", "Thriller,Crime,Hindi", isSeries = true)
         val english2025 = makeChannel("en_2025", "Midnight Signal", 2025, 8.4f, "English", "us", "Thriller,Mystery,Sci-Fi")
 
         val spotlight = WeeklyHeroEngine.selectWeeklySpotlight(
-            candidates = listOf(oldClassic, english2025, hindiSeries, nepali2024),
+            candidates = listOf(oldClassic, english2025, hindiSeriesEp, hindiMovie, nepali2024),
             epochMs = nowMs,
             maxSlides = 3
         )
@@ -1724,8 +1725,9 @@ class ExampleUnitTest {
         assertTrue(spotlight.theme.badge.contains("TOP RATED"))
         val slideIds = spotlight.slides.map { it.channel.id }
         assertTrue("Expected Nepali 2024 title in top hero slides: $slideIds", "np_2024" in slideIds)
-        assertTrue("Expected Hindi thriller series in top hero slides: $slideIds", "hi_thriller_s1" in slideIds)
+        assertTrue("Expected Hindi thriller movie in top hero slides: $slideIds", "hi_thriller_2024" in slideIds)
         assertTrue("Expected English 2025 thriller in top hero slides: $slideIds", "en_2025" in slideIds)
+        assertFalse("Loose series Episode 1 must NOT appear in Hero slides: $slideIds", "hi_thriller_s1" in slideIds)
         assertFalse("Old 1922 classic should NOT crowd out recent 2024–2025 hits: $slideIds", "old_1922" in slideIds)
     }
 

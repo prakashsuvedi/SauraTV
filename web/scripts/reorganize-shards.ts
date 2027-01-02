@@ -8,10 +8,22 @@ import {
   SERIES_SEASON_LABELS,
 } from "../server/curatedPlaylists.js";
 import { groupSeriesShows, computeValueScore, equalQuotaBlend } from "./valueEngine.js";
-import type { CatalogItem, HomeShard, SeriesShowGroup, CatalogMeta, RegionPillar } from "../src/types.js";
+import type { CatalogItem, HomeShard, SeriesShowGroup, CatalogMeta, RegionPillar, SeriesKind } from "../src/types.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.resolve(__dirname, "../public/data");
+const expandedCatalogPath = path.resolve(__dirname, "../server/data/expandedVerifiedCatalog.json");
+
+interface ExpandedCatalogFile {
+  generatedAt: string;
+  movies: CatalogItem[];
+  episodes: CatalogItem[];
+  study: CatalogItem[];
+  kids: CatalogItem[];
+  shorts: CatalogItem[];
+  live: CatalogItem[];
+  seriesMeta: Record<string, { kind: SeriesKind; seasonLabel: string }>;
+}
 
 const BANNED_RE = /\b(child\s+molester|pedophil|incest|bestiality|snuff|porn|xxx|erotic)\b/i;
 const CINEMA_CLIP_JUNK_RE = /(#shorts|\bcomedy\s+scene\b|कॉमेडी\s+सीन|मजेदार\s+कॉमेडी|आई\s+लव\s+यू\s+टीचर|फटे\s+पन्नो|मेले\s+लगाने|do\s+ka\s+tadka|watch\s+#mahaan)/i;
@@ -119,13 +131,20 @@ function run() {
   const homeShard = readJson<HomeShard>("home.json");
   const metaShard = readJson<CatalogMeta>("meta.json");
 
+  const expanded: ExpandedCatalogFile = fs.existsSync(expandedCatalogPath)
+    ? (JSON.parse(fs.readFileSync(expandedCatalogPath, "utf8")) as ExpandedCatalogFile)
+    : { generatedAt: "", movies: [], episodes: [], study: [], kids: [], shorts: [], live: [], seriesMeta: {} };
+
   const logicalPlaylists = getCuratedLogicalPlaylists().map((i) => ({
     ...i,
     valueScore: computeValueScore(i),
   }));
-  const shortFilms = getCuratedShortFilms().map((i) => ({
+  const shortFilms = [
+    ...getCuratedShortFilms(),
+    ...(expanded.shorts || []),
+  ].map((i) => ({
     ...i,
-    valueScore: computeValueScore(i),
+    valueScore: i.valueScore || computeValueScore(i),
   }));
 
   // 1. Clean cinema.json: remove banned items, #shorts/scene clip junk, and leaked trailers (route science trailers into study.json), normalize fake "Full Feature" labels, dedupe URLs & duplicate archive titles
@@ -174,6 +193,14 @@ function run() {
   }
   const cinemaMap = new Map<string, CatalogItem>();
   for (const i of curatedCinemaFirst) cinemaMap.set(i.id, i);
+  for (const i of expanded.movies || []) {
+    if (!isBanned(i) && !cinemaMap.has(i.id)) cinemaMap.set(i.id, i);
+  }
+  for (const i of expanded.episodes || []) {
+    if (!isBanned(i) && i.seriesId?.startsWith("doc_") && !cinemaMap.has(i.id)) {
+      cinemaMap.set(i.id, i);
+    }
+  }
   for (const i of cleanedCinema) {
     if (!cinemaMap.has(i.id)) cinemaMap.set(i.id, i);
   }
@@ -211,15 +238,21 @@ function run() {
       studyCandidates.push(i);
     }
   }
+  for (const ep of expanded.study || []) {
+    if (!isBanned(ep)) studyCandidates.push(ep);
+  }
   for (const tr of routedTrailersToStudy) studyCandidates.push(tr);
   const finalStudyItems = dedupeByStreamUrl(studyCandidates);
 
-  // 3. Rebuild kids.json with Moomin 90s, Tom & Jerry, and Ben 10 official playlists at the top
+  // 3. Rebuild kids.json with Moomin 90s, Tom & Jerry, Ben 10, and expanded kids series
   const kidsCandidates: CatalogItem[] = [];
   for (const ep of logicalPlaylists) {
     if (ep.seriesId && /^series_(moomin|tom_and_jerry|ben_10)/.test(ep.seriesId)) {
       kidsCandidates.push(ep);
     }
+  }
+  for (const ep of expanded.kids || []) {
+    if (!isBanned(ep)) kidsCandidates.push(ep);
   }
   for (const i of kidsShard.items) {
     if (!isBanned(i)) kidsCandidates.push(i);
@@ -228,7 +261,7 @@ function run() {
 
   // 4. Dedupe & sort live.json logically: Country First (Nepal, India, US, UK, Pakistan, Global/Other) -> Category Order
   const finalLiveItems = dedupeByStreamUrl(
-    [...liveShard.items].filter((i) => !isBanned(i))
+    [...liveShard.items, ...(expanded.live || [])].filter((i) => !isBanned(i))
   ).sort((a, b) => {
     const ca = LIVE_COUNTRY_ORDER[(a.countryCode || "").toLowerCase()] ?? 10;
     const cb = LIVE_COUNTRY_ORDER[(b.countryCode || "").toLowerCase()] ?? 10;
@@ -278,8 +311,15 @@ function run() {
   const seenEpIds = new Set<string>();
   const pushEp = (ep: CatalogItem) => {
     if (isBanned(ep) || !ep.seriesId || seenEpIds.has(ep.id)) return;
-    seenEpIds.add(ep.id);
-    allSeriesEpisodes.push(ep);
+    let normalizedEp = ep;
+    if ((ep.seriesId === "series_crime_patrol" || ep.seriesId === "series_savdhaan_india") && (!ep.seasonNumber || ep.seasonNumber < 2000)) {
+      const year = ep.releaseYear && ep.releaseYear >= 2020 ? ep.releaseYear : 2026;
+      normalizedEp = { ...ep, seasonNumber: year };
+    } else if (ep.seriesId === "series_ramayan_tilak" && ep.id.includes("_x_") && ep.seasonNumber === 1) {
+      normalizedEp = { ...ep, seasonNumber: 2 };
+    }
+    seenEpIds.add(normalizedEp.id);
+    allSeriesEpisodes.push(normalizedEp);
   };
 
   for (const ep of logicalPlaylists) {
@@ -292,14 +332,33 @@ function run() {
       pushEp({ ...ep, seriesId: ep.seriesId || show.seriesId, seriesTitle: ep.seriesTitle || show.title });
     }
   }
+  for (const ep of [...(expanded.episodes || []), ...(expanded.kids || []), ...(expanded.study || [])]) {
+    if (ep.seriesId) pushEp(ep);
+  }
   for (const item of dedupedCinema) {
     if (item.seriesId) pushEp(item);
   }
 
+  // Merge expanded series metadata (kinds + season labels)
+  const mergedSeasonLabels: Record<string, string> = { ...SERIES_SEASON_LABELS };
+  const mergedKindOverrides: Record<string, SeriesKind> = { ...SERIES_KIND_OVERRIDES };
+  for (const [sid, meta] of Object.entries(expanded.seriesMeta || {})) {
+    if (!mergedSeasonLabels[sid] && meta.seasonLabel) mergedSeasonLabels[sid] = meta.seasonLabel;
+    if (!mergedKindOverrides[sid] && meta.kind) mergedKindOverrides[sid] = meta.kind;
+  }
+
   const rebuiltShows = groupSeriesShows(allSeriesEpisodes, {
-    seasonLabelsMap: SERIES_SEASON_LABELS,
-    kindOverrides: SERIES_KIND_OVERRIDES,
+    seasonLabelsMap: mergedSeasonLabels,
+    kindOverrides: mergedKindOverrides,
   });
+
+  // Guarantee contiguous 1..N episode numbering inside every show (prevents gaps after dedupe)
+  for (const show of rebuiltShows) {
+    show.episodes = show.episodes
+      .sort((a, b) => (a.seasonNumber || 1) - (b.seasonNumber || 1) || (a.episodeNumber || 9999) - (b.episodeNumber || 9999))
+      .map((ep, idx) => ({ ...ep, episodeNumber: idx + 1 }));
+    show.episodeCount = show.episodes.length;
+  }
 
   const kindPriority: Record<string, number> = {
     DEVOTIONAL_EPIC: 0,

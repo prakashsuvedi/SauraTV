@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.SportsCricket
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -139,7 +140,6 @@ import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.GenrePickerSheet
 import com.example.ui.components.HeroCarouselSection
 import com.example.ui.components.HomeCuratedPicksRail
-import com.example.ui.components.HomeDailyHabitQuickBar
 import com.example.ui.components.HomeDailyStreakConciergeCard
 import com.example.ui.components.HomeLoadingSkeletonSection
 import com.example.ui.components.HomeRecentPositiveMoviesRail
@@ -386,13 +386,15 @@ fun HomeScreen(
         selectedAudienceFilter
     ) {
         val noiseRegex = Regex(
-            "\\b(news|episode|ep\\s*\\.?\\s*\\d+|trailer|teaser|nasa|artemis|lecture|course|tutorial|step\\s+\\d+|live)\\b",
+            "\\b(news|episode|s\\d+\\s*e\\d+|ep\\s*\\.?\\s*\\d+|trailer|teaser|nasa|artemis|lecture|course|tutorial|step\\s+\\d+|live)\\b",
             RegexOption.IGNORE_CASE
         )
         val isCleanHeroCandidate: (ChannelWithPrograms) -> Boolean = { item ->
             val ch = item.channel
             ch.contentType != ContentSourceType.LIVE_TV &&
                 !ch.contentType.isAudioOnly &&
+                !ch.isSeriesEpisode &&
+                ch.seriesId.isBlank() &&
                 !ch.category.contains("News", true) &&
                 !ch.category.contains("Study", true) &&
                 !ch.category.contains("Science", true) &&
@@ -509,17 +511,19 @@ fun HomeScreen(
         }.distinctBy { it.channel.id }
     }
     val historyChronologicalItems = remember(state.allChannels) {
+        val epRegex = Regex("\\b(s\\d+\\s*e\\d+|ep\\.?\\s*\\d+|episode\\s*\\d+|step\\s+\\d+)\\b", RegexOption.IGNORE_CASE)
         state.allChannels.filter {
             val ch = it.channel
             ch.contentType != ContentSourceType.LIVE_TV &&
                 !ch.contentType.isAudioOnly &&
+                !ch.isSeriesEpisode &&
+                ch.seriesId.isBlank() &&
+                !epRegex.containsMatchIn(ch.name) &&
                 ch.releaseYear in 1895..2027 &&
                 (GenreCatalog.matchesGenre(ch, "History") ||
-                    ch.seriesId == "doc_first_movies" ||
-                    ch.seriesId == "doc_ancient_civilizations" ||
-                    ch.genresCsv.contains("Classic", ignoreCase = true) && ch.releaseYear <= 1975)
+                    (ch.genresCsv.contains("Classic", ignoreCase = true) && ch.releaseYear <= 1975))
         }.distinctBy { it.channel.id }
-            .sortedWith(compareBy({ it.channel.releaseYear }, { it.channel.episodeNumber.coerceAtLeast(1) }, { it.channel.name }))
+            .sortedWith(compareBy({ it.channel.releaseYear }, { it.channel.name }))
     }
     val cartoonRailItems = remember(state.cartoonsChannels, selectedEra) {
         state.cartoonsChannels.filter {
@@ -956,36 +960,24 @@ fun HomeScreen(
                     }
                 }
 
-                // 3. Compact Quick Destination Bar (one clean row — zero stacked widget clutter)
-                item(
-                    key = "home_quick_hub_bar_item",
-                    span = { GridItemSpan(columns) },
-                    contentType = "quick_hub"
-                ) {
-                    val npLiveCount = state.liveTvCountryCounts["np"] ?: state.liveTvCountryCounts["NP"] ?: 0
-                    val inLiveCount = state.liveTvCountryCounts["in"] ?: state.liveTvCountryCounts["IN"] ?: 0
-                    HomeDailyHabitQuickBar(
-                        nepaliLiveCount = npLiveCount,
-                        indiaLiveCount = inLiveCount,
-                        onLiveTvClick = { onSelectHomeSection(HomeSection.LIVE_TV) },
-                        onNightStoriesClick = { onSelectHomeSection(HomeSection.STORIES) },
-                        onKidsCornerClick = onEnterKidsCorner,
-                        onSportsNewsClick = onOpenSportsAndNews
-                    )
-                }
-
-                // 4. Top 10 Movies Today (strictly deduplicated against Hero — zero repeats!)
+                // 3. Top 10 Movies Today (strictly standalone movies — ZERO series episodes, Live TV, or Sports/News banners!)
+                val top10EpisodeNoise = Regex(
+                    "\\b(s\\d+\\s*e\\d+|ep\\.?\\s*\\d+|episode\\s*\\d+|step\\s+\\d+|nasa|trailer|teaser)\\b",
+                    RegexOption.IGNORE_CASE
+                )
                 val top10Pool = (state.recentPositiveMovies + state.topRatedTrendingBalanced + vodRailItems)
                     .distinctBy { it.channel.id }
                     .filter {
-                        it.channel.id !in heroIds &&
-                            it.channel.contentType != ContentSourceType.LIVE_TV &&
-                            !it.channel.contentType.isAudioOnly &&
-                            !it.channel.category.contains("News", true) &&
-                            !it.channel.category.contains("Study", true) &&
-                            !it.channel.category.contains("Science", true) &&
-                            !it.channel.name.contains("NASA", true) &&
-                            !it.channel.name.contains("Trailer", true)
+                        val ch = it.channel
+                        ch.id !in heroIds &&
+                            ch.contentType != ContentSourceType.LIVE_TV &&
+                            !ch.contentType.isAudioOnly &&
+                            !ch.isSeriesEpisode &&
+                            ch.seriesId.isBlank() &&
+                            !ch.category.contains("News", true) &&
+                            !ch.category.contains("Study", true) &&
+                            !ch.category.contains("Science", true) &&
+                            !top10EpisodeNoise.containsMatchIn(ch.name)
                     }
                 val top10Source = top10Pool.take(10)
                 val top10Ids = top10Source.map { it.channel.id }.toSet()
@@ -1351,6 +1343,47 @@ fun HomeScreen(
                                 onSyncCountry = onSyncCountry,
                                 onSyncFastDirectory = onLoadFullLiveTvFastDirectory
                             )
+                        }
+                        item(span = { GridItemSpan(columns) }) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                item(key = "live_sub_sports_desk") {
+                                    AssistChip(
+                                        onClick = onOpenSportsAndNews,
+                                        label = { Text("Live Scores & Headlines") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.SportsCricket,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("live_tv_open_scores_news")
+                                    )
+                                }
+                                item(key = "live_sub_sports_arena") {
+                                    AssistChip(
+                                        onClick = { onSelectHomeSection(HomeSection.SPORTS) },
+                                        label = { Text("Sports Channels") },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("live_tv_open_sports_arena")
+                                    )
+                                }
+                                item(key = "live_sub_news_desk") {
+                                    AssistChip(
+                                        onClick = { onSelectHomeSection(HomeSection.NEWS) },
+                                        label = { Text("News Networks") },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("live_tv_open_news_networks")
+                                    )
+                                }
+                            }
                         }
                         item(span = { GridItemSpan(columns) }) {
                             val title = buildString {

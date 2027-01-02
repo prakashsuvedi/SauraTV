@@ -996,12 +996,13 @@ class OttViewModel(
         val radioCountryBuckets = DiscoveryHelpers.buildRadioCountryBuckets(rankedRadioChannels)
         val podcastTopicCounts = DiscoveryHelpers.buildPodcastTopicCounts(rankedPodcastChannels)
 
-        // Top Latest Content: newest, clip-free, quality-ranked movies + YouTube studio releases + series leads
-        val seriesLeads = series.mapNotNull { group ->
-            group.episodes.minByOrNull { it.channel.episodeNumber.coerceAtLeast(1) }
-        }
-        val topLatestContent = (playableMovies + seriesLeads + sortedYoutube.filter {
-            !it.channel.acclaimBadge.equals("CLIP", ignoreCase = true) &&
+        // Top Latest Content: newest, clip-free, standalone feature movies & studio releases (NO series episodes!)
+        val episodeRegex = Regex("\\b(s\\d+\\s*e\\d+|ep\\.?\\s*\\d+|episode\\s*\\d+|step\\s+\\d+)\\b", RegexOption.IGNORE_CASE)
+        val topLatestContent = (playableMovies + sortedYoutube.filter {
+            !it.channel.isSeriesEpisode &&
+                it.channel.seriesId.isBlank() &&
+                !episodeRegex.containsMatchIn(it.channel.name) &&
+                !it.channel.acclaimBadge.equals("CLIP", ignoreCase = true) &&
                 !com.example.data.network.QualityGateScorer.isClipOrPromo(it.channel.name, requireFullMovieMarker = false)
         })
             .distinctBy { it.channel.id }
@@ -1064,9 +1065,8 @@ class OttViewModel(
                 ch.genresCsv.contains("Mystery", true) ||
                 ch.genresCsv.contains("Crime", true)
             ) 14.0 else 0.0
-            val seriesBonus = if (ch.isSeriesEpisode) 8.0 else 0.0
             return DiscoveryHelpers.latestContentScore(ch, item.currentProgram != null, now) +
-                (ch.imdbRating * 6.0) + thrillerBonus + seriesBonus
+                (ch.imdbRating * 6.0) + thrillerBonus
         }
         val npTrending = topLatestContent.filter(::isNepaliTrending).sortedByDescending(::trendingScore)
         val hiTrending = topLatestContent.filter(::isHindiTrending).sortedByDescending(::trendingScore)
@@ -1500,14 +1500,14 @@ class OttViewModel(
             maxItems = 24
         )
 
-        val seriesHeroLeads = snapshot.thrillerSeriesGroups
-            .mapNotNull { it.episodes.minByOrNull { ep -> ep.channel.episodeNumber.coerceAtLeast(1) } }
-            .take(12)
         val weeklySpotlight = WeeklyHeroEngine.selectWeeklySpotlight(
             candidates = (snapshot.topRatedTrendingBalanced +
                 playableMovies.take(80) +
-                seriesHeroLeads +
-                snapshot.featuredChannels.filter { it.channel.contentType != ContentSourceType.LIVE_TV })
+                snapshot.featuredChannels.filter {
+                    it.channel.contentType != ContentSourceType.LIVE_TV &&
+                        !it.channel.isSeriesEpisode &&
+                        it.channel.seriesId.isBlank()
+                })
                 .distinctBy { it.channel.id },
             selectedCategory = filters.selectedCategory,
             selectedEra = filters.selectedDecadeEra,

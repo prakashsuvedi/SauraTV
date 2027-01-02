@@ -33,7 +33,7 @@ class LogicalPlaylistsTest {
 
         val krishna = groups.firstOrNull { it.seriesId == "series_shri_krishna_tilak" }
         assertNotNull("Expected Shri Krishna series", krishna)
-        assertEquals((1..6).toList(), krishna!!.episodes.map { it.channel.episodeNumber })
+        assertEquals((1..10).toList(), krishna!!.episodes.map { it.channel.episodeNumber })
     }
 
     @Test
@@ -119,11 +119,20 @@ class LogicalPlaylistsTest {
         assertEquals(CuratedPlaylistsCatalog.KIND_EARLY_CINEMA_DOC, groups.first { it.seriesId == "doc_first_movies" }.seriesKind)
         assertEquals(CuratedPlaylistsCatalog.KIND_DOCUMENTARY_SERIES, groups.first { it.seriesId == "doc_ancient_civilizations" }.seriesKind)
         assertEquals(CuratedPlaylistsCatalog.KIND_DOCUMENTARY_SERIES, groups.first { it.seriesId == "doc_inventions_science" }.seriesKind)
+        assertTrue(groups.first { it.seriesId == "series_aahat" }.episodes.size >= 8)
+        assertTrue(groups.first { it.seriesId == "series_zee_horror_show" }.episodes.size >= 9)
+        assertTrue(groups.first { it.seriesId == "series_tmkoc" }.episodes.size >= 8)
+        assertTrue(groups.first { it.seriesId == "series_ben_10" }.episodes.size >= 7)
+        assertTrue(groups.first { it.seriesId == "series_moomin_90s" }.episodes.size >= 8)
+        assertTrue(groups.first { it.seriesId == "series_tom_and_jerry" }.episodes.size >= 8)
+        assertTrue(groups.first { it.seriesId == "doc_first_movies" }.episodes.size >= 6)
+        assertTrue(groups.first { it.seriesId == "doc_ancient_civilizations" }.episodes.size >= 8)
+        assertTrue(groups.first { it.seriesId == "doc_inventions_science" }.episodes.size >= 8)
         assertTrue(groups.first { it.seriesId == "track_ai_ml" }.episodes.size >= 7)
         assertTrue(groups.first { it.seriesId == "track_networking_cyber" }.episodes.size >= 6)
-        assertTrue(groups.first { it.seriesId == "track_python_datascience" }.episodes.size >= 4)
+        assertTrue(groups.first { it.seriesId == "track_python_datascience" }.episodes.size >= 9)
         assertTrue(groups.first { it.seriesId == "track_digital_marketing" }.episodes.size >= 6)
-        assertTrue(all.count { it.id.startsWith("short_") } >= 10)
+        assertTrue(all.count { it.id.startsWith("short_") } >= 16)
         assertEquals("News", CuratedPlaylistsCatalog.resolveLiveTvLogicalCategory("Breaking News"))
         assertEquals("Songs & Music", CuratedPlaylistsCatalog.resolveLiveTvLogicalCategory("Music"))
         assertEquals("Infotainment", CuratedPlaylistsCatalog.resolveLiveTvLogicalCategory("Documentary"))

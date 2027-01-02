@@ -668,30 +668,6 @@ fun VyoraPillarIconStrip(
             tag = "pillar_series"
         ),
         PillarItem(
-            label = "Sports",
-            imageVector = Icons.Default.SportsCricket,
-            keepOriginalColor = false,
-            selected = selectedHomeSection == HomeSection.SPORTS,
-            onClick = {
-                onSelectHomeSection(
-                    if (selectedHomeSection == HomeSection.SPORTS) HomeSection.FRONT_PAGE else HomeSection.SPORTS
-                )
-            },
-            tag = "pillar_sports"
-        ),
-        PillarItem(
-            label = "News",
-            imageVector = Icons.Default.Newspaper,
-            keepOriginalColor = false,
-            selected = selectedHomeSection == HomeSection.NEWS,
-            onClick = {
-                onSelectHomeSection(
-                    if (selectedHomeSection == HomeSection.NEWS) HomeSection.FRONT_PAGE else HomeSection.NEWS
-                )
-            },
-            tag = "pillar_news"
-        ),
-        PillarItem(
             label = "Live TV",
             iconRes = R.drawable.ic_vyora_live_tv,
             keepOriginalColor = false,

@@ -39,17 +39,18 @@ test("Devotional epic series (Ramayan, Mahabharat, Shri Krishna) are organized e
   assert.ok(ramayan, "Ramayan series missing");
   assert.equal(ramayan.seriesKind, "DEVOTIONAL_EPIC");
   assert.equal(ramayan.seasonCount, 2);
-  assert.equal(ramayan.episodeCount, 13);
+  assert.ok(ramayan.episodeCount >= 13, `Expected >=13 Ramayan eps, got ${ramayan.episodeCount}`);
   const ramS1 = ramayan.episodes.filter((e) => e.seasonNumber === 1).map((e) => e.episodeNumber);
   assert.deepEqual(ramS1, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 
   assert.ok(mahabharat, "Mahabharat series missing");
   assert.equal(mahabharat.seriesKind, "DEVOTIONAL_EPIC");
-  assert.equal(mahabharat.episodeCount, 12);
+  assert.ok(mahabharat.episodeCount >= 12, `Expected >=12 Mahabharat eps, got ${mahabharat.episodeCount}`);
 
   assert.ok(krishna, "Shri Krishna series missing");
   assert.equal(krishna.seriesKind, "DEVOTIONAL_EPIC");
-  assert.deepEqual(krishna.episodes.map((e) => e.episodeNumber), [1, 2, 3, 4, 5, 6]);
+  assert.ok(krishna.episodeCount >= 10, `Expected >=10 Shri Krishna eps, got ${krishna.episodeCount}`);
+  assert.deepEqual(krishna.episodes.map((e) => e.episodeNumber), Array.from({ length: krishna.episodeCount }, (_, i) => i + 1));
 });
 
 test("Crime Patrol and Savdhaan India are organized year-wise and episode-wise", () => {
@@ -93,12 +94,12 @@ test("Comedy (TMKOC), Horror (Zee Horror Show, Aahat), and Kids (Moomin, Tom & J
   const tomJerry = shows.find((s) => s.seriesId === "series_tom_and_jerry");
   const ben10 = shows.find((s) => s.seriesId === "series_ben_10");
 
-  assert.ok(tmkoc && tmkoc.seriesKind === "CLASSIC_COMEDY" && tmkoc.episodeCount >= 4);
-  assert.ok(zee && zee.seriesKind === "HORROR_ANTHOLOGY" && zee.episodeCount >= 4);
-  assert.ok(aahat && aahat.seriesKind === "HORROR_ANTHOLOGY" && aahat.episodeCount >= 1);
-  assert.ok(moomin && moomin.seriesKind === "KIDS_SERIES" && moomin.episodeCount >= 5);
-  assert.ok(tomJerry && tomJerry.seriesKind === "KIDS_SERIES" && tomJerry.episodeCount >= 5);
-  assert.ok(ben10 && ben10.seriesKind === "KIDS_SERIES" && ben10.episodeCount >= 2);
+  assert.ok(tmkoc && tmkoc.seriesKind === "CLASSIC_COMEDY" && tmkoc.episodeCount >= 8);
+  assert.ok(zee && zee.seriesKind === "HORROR_ANTHOLOGY" && zee.episodeCount >= 9);
+  assert.ok(aahat && aahat.seriesKind === "HORROR_ANTHOLOGY" && aahat.episodeCount >= 8);
+  assert.ok(moomin && moomin.seriesKind === "KIDS_SERIES" && moomin.episodeCount >= 8);
+  assert.ok(tomJerry && tomJerry.seriesKind === "KIDS_SERIES" && tomJerry.episodeCount >= 8);
+  assert.ok(ben10 && ben10.seriesKind === "KIDS_SERIES" && ben10.episodeCount >= 7);
 });
 
 test("Early Cinema, Ancient Civilizations, Inventions, AI & Networking tracks, and Short Films are structured", () => {
@@ -114,14 +115,14 @@ test("Early Cinema, Ancient Civilizations, Inventions, AI & Networking tracks, a
   const pyTrack = shows.find((s) => s.seriesId === "track_python_datascience");
   const mktTrack = shows.find((s) => s.seriesId === "track_digital_marketing");
 
-  assert.ok(firstMovies && firstMovies.seriesKind === "EARLY_CINEMA_DOC" && firstMovies.episodeCount === 3);
-  assert.ok(civs && civs.seriesKind === "DOCUMENTARY_SERIES" && civs.episodeCount === 4);
-  assert.ok(inventions && inventions.seriesKind === "DOCUMENTARY_SERIES" && inventions.episodeCount === 4);
+  assert.ok(firstMovies && firstMovies.seriesKind === "EARLY_CINEMA_DOC" && firstMovies.episodeCount >= 6);
+  assert.ok(civs && civs.seriesKind === "DOCUMENTARY_SERIES" && civs.episodeCount >= 8);
+  assert.ok(inventions && inventions.seriesKind === "DOCUMENTARY_SERIES" && inventions.episodeCount >= 8);
   assert.ok(aiTrack && aiTrack.seriesKind === "LEARNING_TRACK" && aiTrack.episodeCount >= 7);
   assert.ok(netTrack && netTrack.seriesKind === "LEARNING_TRACK" && netTrack.episodeCount >= 6);
-  assert.ok(pyTrack && pyTrack.seriesKind === "LEARNING_TRACK" && pyTrack.episodeCount >= 4);
+  assert.ok(pyTrack && pyTrack.seriesKind === "LEARNING_TRACK" && pyTrack.episodeCount >= 9);
   assert.ok(mktTrack && mktTrack.seriesKind === "LEARNING_TRACK" && mktTrack.episodeCount >= 6);
-  assert.ok(cinema.items.filter((i) => i.id.startsWith("short_")).length >= 10);
+  assert.ok(cinema.items.filter((i) => i.id.startsWith("short_")).length >= 16);
   assert.ok(study.items.some((i) => i.seriesId === "track_ai_ml"));
   assert.ok(study.items.some((i) => i.seriesId === "track_networking_cyber"));
   assert.ok(study.items.some((i) => i.seriesId === "track_python_datascience"));

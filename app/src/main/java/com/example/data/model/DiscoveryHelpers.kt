@@ -419,7 +419,7 @@ object DiscoveryHelpers {
     fun isFeatureLengthMovie(channel: ChannelEntity): Boolean {
         val type = channel.contentType
         if (type != ContentSourceType.VOD && type != ContentSourceType.YOUTUBE) return false
-        if (channel.isSeriesEpisode) return false
+        if (channel.isSeriesEpisode || channel.seriesId.isNotBlank()) return false
         if (channel.id == "yt_nasa_live") return false
         if (channel.acclaimBadge.equals("CLIP", ignoreCase = true) ||
             channel.category.equals("Story", ignoreCase = true) ||
@@ -429,6 +429,8 @@ object DiscoveryHelpers {
         }
 
         val lowerName = channel.name.lowercase()
+        val episodeRegex = Regex("\\b(s\\d+\\s*e\\d+|ep\\.?\\s*\\d+|episode\\s*\\d+|step\\s+\\d+)\\b", RegexOption.IGNORE_CASE)
+        if (episodeRegex.containsMatchIn(lowerName)) return false
         val nonFeatureTokens = listOf(
             "official trailer", "teaser", "coming soon", "promo",
             "movie scene", "best scene", "comedy scene", "action scene",

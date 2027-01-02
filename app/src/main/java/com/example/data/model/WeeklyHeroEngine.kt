@@ -103,10 +103,15 @@ object WeeklyHeroEngine {
         val theme = themeForWeek(epochMs)
         val isAllCat = selectedCategory.equals("All", ignoreCase = true)
 
+        val episodePattern = Regex("\\b(s\\d+\\s*e\\d+|ep\\.?\\s*\\d+|episode\\s*\\d+|step\\s+\\d+)\\b", RegexOption.IGNORE_CASE)
         val scoped = candidates.filter { item ->
             val ch = item.channel
             !ch.contentType.isAudioOnly &&
                 ch.contentType != ContentSourceType.TIKTOK &&
+                ch.contentType != ContentSourceType.LIVE_TV &&
+                !ch.isSeriesEpisode &&
+                ch.seriesId.isBlank() &&
+                !episodePattern.containsMatchIn(ch.name) &&
                 (isAllCat || GenreCatalog.matchesGenre(ch, selectedCategory)) &&
                 selectedEra.matches(ch.releaseYear, ch.name, ch.description) &&
                 DiscoveryHelpers.matchesAudience(ch, audienceFilter)
@@ -124,8 +129,7 @@ object WeeklyHeroEngine {
             }
             val crawlFreshnessBonus = if (ch.lastVerifiedAt > 0L && (epochMs - ch.lastVerifiedAt) <= 72L * 3_600_000L) 16.0 else 0.0
             val imdbBonus = if (ch.imdbRating >= 7.0f) (ch.imdbRating - 5.0f) * 14.0 else 0.0
-            val thrillerOrSeriesBonus = (if (ch.isSeriesEpisode) 18.0 else 0.0) +
-                (if (GenreCatalog.matchesGenre(ch, "Thriller") || GenreCatalog.matchesGenre(ch, "Mystery") || GenreCatalog.matchesGenre(ch, "Crime")) 16.0 else 0.0)
+            val thrillerBonus = if (GenreCatalog.matchesGenre(ch, "Thriller") || GenreCatalog.matchesGenre(ch, "Mystery") || GenreCatalog.matchesGenre(ch, "Crime")) 16.0 else 0.0
             val weeklyGenreHit = theme.preferredGenres.count { g -> GenreCatalog.matchesGenre(ch, g) } * 6.0
             val eraHit = if (theme.preferredEra != DecadeEraFilter.ALL &&
                 theme.preferredEra != DecadeEraFilter.CLASSIC_VAULT &&
@@ -135,11 +139,11 @@ object WeeklyHeroEngine {
             val vodBonus = if (ch.contentType == ContentSourceType.VOD || ch.contentType == ContentSourceType.YOUTUBE) 10.0 else 0.0
             val artworkBonus = if (ch.logoUrl.isNotBlank()) 6.0 else 0.0
             val nepaliBoost = if (ch.countryCode.equals("np", true) || ch.language.contains("Nepali", true)) 12.0 else 0.0
-            recencyBonus + crawlFreshnessBonus + imdbBonus + thrillerOrSeriesBonus +
+            recencyBonus + crawlFreshnessBonus + imdbBonus + thrillerBonus +
                 weeklyGenreHit + eraHit + featuredBonus + vodBonus + artworkBonus + nepaliBoost + ch.acclaimRankScore
         }
 
-        // Ensure balanced diversity across Nepali, Hindi, English, and Thriller/Series leads
+        // Ensure balanced diversity across Nepali, Hindi, English, and Thriller movies
         val chosen = mutableListOf<ChannelWithPrograms>()
         val seenIds = HashSet<String>()
         val seenSeries = HashSet<String>()
@@ -159,18 +163,17 @@ object WeeklyHeroEngine {
             it.channel.countryCode.equals("np", true) || it.channel.language.contains("Nepali", true)
         }?.let { tryAdd(it) }
 
-        // 2. Guarantee one top-rated Hindi title/series
+        // 2. Guarantee one top-rated Hindi movie
         scored.firstOrNull {
             it.channel.id !in seenIds && it.channel.language.contains("Hindi", true)
         }?.let { tryAdd(it) }
 
-        // 3. Guarantee one Thriller/Mystery/Crime hit or series lead
+        // 3. Guarantee one Thriller/Mystery/Crime hit movie
         scored.firstOrNull {
             it.channel.id !in seenIds &&
                 (GenreCatalog.matchesGenre(it.channel, "Thriller") ||
                     GenreCatalog.matchesGenre(it.channel, "Mystery") ||
-                    GenreCatalog.matchesGenre(it.channel, "Crime") ||
-                    it.channel.isSeriesEpisode)
+                    GenreCatalog.matchesGenre(it.channel, "Crime"))
         }?.let { tryAdd(it) }
 
         // 4. Guarantee one top-rated English title

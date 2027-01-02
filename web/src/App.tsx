@@ -2320,9 +2320,6 @@ export function App() {
                   <button type="button" className="pill-btn compact" onClick={() => setActiveTab("CINEMA")}>
                     Movies
                   </button>
-                  <button type="button" className="pill-btn compact" onClick={() => setActiveTab("SPORTS_NEWS")}>
-                    <Trophy size={13} /> Sports &amp; News
-                  </button>
                   <button type="button" className="pill-btn compact" onClick={() => setActiveTab("KIDS")}>
                     Kids Corner
                   </button>
@@ -2474,15 +2471,24 @@ export function App() {
                   "wide"
                 )}
 
-              {/* Kids Corner • 1 clean card per official show/channel */}
+              {/* Kids Corner • 1 clean card per official show/channel (no episode suffixes on Home) */}
               {(() => {
                 const seenKids = new Set<string>();
-                const cleanKidsRow = [...kidsItems, ...CLASSIC_DISNEY_PUBLIC_DOMAIN].filter((item) => {
-                  const key = item.seriesId || item.name.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 18);
-                  if (seenKids.has(key)) return false;
-                  seenKids.add(key);
-                  return true;
-                });
+                const cleanKidsRow = [...kidsItems, ...CLASSIC_DISNEY_PUBLIC_DOMAIN]
+                  .filter((item) => {
+                    const key = item.seriesId || item.name.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 18);
+                    if (seenKids.has(key)) return false;
+                    seenKids.add(key);
+                    return true;
+                  })
+                  .map((item) => {
+                    if (item.seriesId && /ep\.?\s*\d+|episode|s\d+\s*e\d+|—|\|/i.test(item.name)) {
+                      const cleanName = (item as CatalogItem & { seriesTitle?: string }).seriesTitle ||
+                        item.name.split(/\s*[—|]\s*/)[0].trim();
+                      return { ...item, name: cleanName };
+                    }
+                    return item;
+                  });
                 return renderMediaRail("Kids Corner • Official Shows", cleanKidsRow.slice(0, 12), "KIDS", "wide");
               })()}
 

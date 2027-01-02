@@ -97,7 +97,7 @@ export const SERIES_SEASON_LABELS: Record<string, Record<string, string>> = {
     "2": "Eps 37–66 • Exile & Kurukshetra Build-Up",
   },
   series_shri_krishna_tilak: {
-    "1": "Season 1 • Birth & Kans Saga (EP 1–6)",
+    "1": "Season 1 • Birth, Kans & Gita Saga (EP 1–10)",
   },
   series_crime_patrol: {
     "2023": "Year 2023 • Dial 100",
@@ -234,6 +234,10 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
     [4, "VgyAmU8gjqU", "EP 4 — कंस द्वारा मगध पर अधिकार (Kansa & Magadha)", "2021-12-08", "45m 19s"],
     [5, "UXa03zHvkqQ", "EP 5 — देवकी के दूसरे पुत्र का जन्म (Devaki's Second Child)", "2021-12-08", "45m 09s"],
     [6, "VNUx0CHyiYA", "EP 6 — शेष नाग का देवकी के गर्भ में समाना (Arrival of Balram)", "2021-12-09", "44m 47s"],
+    [7, "BVZzNCDiifk", "EP 163 — महाभारत का युद्ध (Kurukshetra War Special)", "2022-03-10", "45m 00s"],
+    [8, "R58h8MSburA", "EP 170 — महाभारत का युद्ध (Dharma & Victory)", "2022-03-17", "45m 00s"],
+    [9, "B5C25tsjXGQ", "Geeta Updesh — Part 1 (Divine Discourse)", "2022-04-02", "Full Special"],
+    [10, "polRVxmflmA", "Geeta Updesh — Part 2 (Karma Yoga)", "2022-04-05", "Full Special"],
   ];
 
   const crimePatrol: Array<[number, number, string, string, string, string]> = [
@@ -422,8 +426,12 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
   const tmkocEps: Array<[number, number, string, string, number, string, string]> = [
     [1, 1, "I_-NDyxXKMs", "Bhide's Plan Changes | Full Ep 4906", 2026, "2026-12-20", "16m 23s"],
     [1, 2, "bvIZFtTTTTY", "Jetha's Christmas Surprise | Full Ep 4909", 2027, "2027-01-01", "19m 27s"],
+    [1, 3, "J5ewI64aqJo", "Bhide ne Banwayi Abdul se Bhangar ki List | Full Episode", 2026, "2026-11-15", "Full Episode"],
+    [1, 4, "mBke9VatUN8", "Popatlal Ne Lagayi Jetha Aur Sodhi Me Kaandi | Full Episode", 2026, "2026-11-28", "Full Episode"],
     [2, 1, "SP9kvV09kUE", "Jethalal Comedy Marathon | Special Movie", 2026, "2026-12-10", "58m 23s"],
     [2, 2, "kmmEshAQUAg", "Popatlal & Jethalal Comedy Marathon | Special Movie", 2027, "2027-01-01", "62m 54s"],
+    [2, 3, "1i9Ws_tOJjQ", "Jethalal Ne Bhide Ko Bola Raddiwala Shikshak | Haste Raho", 2026, "2026-10-20", "Comedy Hour"],
+    [2, 4, "wi5qq_n-26M", "Bapuji Ne Jetha Ke Galti Ki Saja Sabko Di | Haste Raho", 2026, "2026-11-05", "Comedy Hour"],
   ];
   for (const [season, ep, ytId, title, year, pub, dur] of tmkocEps) {
     items.push(
@@ -456,6 +464,11 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
     [2, "iYqWWfBD1_w", "Ep 2 — Tadap (Full Episode)", 2019, "2019-06-12", "57m 17s"],
     [3, "mviKtFikkvE", "Ep 3 — Classic Zee Horror Night (Full Special)", 2019, "2019-10-20", "94m 09s"],
     [4, "F23o5FPj3CE", "Ep 4 — Midnight Haunting (Full Special)", 2022, "2022-05-10", "93m 55s"],
+    [5, "S5QZtLiUdms", "Ep 5 — Dahshat Part 1 (Full Episode)", 2018, "2018-11-02", "Full Episode"],
+    [6, "-lftCo3Dh3Q", "Ep 6 — Dahshat Part 2 (Full Episode)", 2018, "2018-11-09", "Full Episode"],
+    [7, "5_ZdJ3bLVB8", "Ep 7 — Dahshat Part 3 (Full Episode)", 2018, "2018-11-16", "Full Episode"],
+    [8, "bvhDaNOiisY", "Ep 8 — Post Mortem Part 1 (Full Episode)", 2019, "2019-01-12", "Full Episode"],
+    [9, "ef_BQnB88Ws", "Ep 9 — Raat Part 1 (Full Episode)", 2019, "2019-02-08", "Full Episode"],
   ];
   for (const [ep, ytId, title, year, pub, dur] of zeeHorror) {
     items.push(
@@ -484,30 +497,42 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
     );
   }
 
-  items.push(
-    makeYtEpisode({
-      id: "horror_aahat_s1_e01",
-      ytId: "wl00bx2Wqhc",
-      name: "Aahat — Ep 1: A Cursed Villa (Horror Hours)",
-      seriesId: "series_aahat",
-      seriesTitle: "Aahat (Official SET India)",
-      seasonNumber: 1,
-      episodeNumber: 1,
-      releaseYear: 2020,
-      publishedAtIso: "2020-10-25T00:00:00.000Z",
-      durationLabel: "22m 58s",
-      category: "Horror & Thriller",
-      genresCsv: "Horror,Supernatural,Thriller,Classic,Series,Hindi",
-      sourceOrigin: "SET India Official",
-      creatorHandle: "@SETIndia",
-      description: "Official full episode of Sony's legendary horror anthology Aahat from SET India.",
-      ratingScore: 4.8,
-      maturityRating: "PG-13",
-      curatedRank: 9,
-      acclaimBadge: "Classic Horror",
-      hasCaptions: false,
-    })
-  );
+  const aahatEps: Array<[number, string, string, number, string, string]> = [
+    [1, "wl00bx2Wqhc", "Ep 1: A Cursed Villa (Horror Hours)", 2020, "2020-10-25", "22m 58s"],
+    [2, "dxIMjGsKpQE", "Ep 2: Graveyard Possession (Horror Hours)", 2020, "2020-11-01", "Full Episode"],
+    [3, "e-8_h6pQaVk", "Ep 3: The Match (Horror Hours)", 2020, "2020-11-08", "Full Episode"],
+    [4, "Hn-TaHkBTiw", "Ep 4: A Possessed Flat (Horror Hours)", 2020, "2020-11-15", "Full Episode"],
+    [5, "KMZXdTQPiMo", "Ep 5: Poisonous Food (Horror Hours)", 2021, "2021-01-10", "Full Episode"],
+    [6, "hsJ2pAoxU-Y", "Ep 6: The Possessed Teammate (Horror Hours)", 2021, "2021-01-24", "Full Episode"],
+    [7, "jFyWi7SS6PI", "Ep 7: Haunted Anniversary (Horror Hours)", 2021, "2021-02-14", "Full Episode"],
+    [8, "BtxkmQM_5PY", "Ep 8: The Wedding Gift (Horror Hours)", 2021, "2021-03-07", "Full Episode"],
+  ];
+  for (const [ep, ytId, title, year, pub, dur] of aahatEps) {
+    items.push(
+      makeYtEpisode({
+        id: `horror_aahat_s1_e${String(ep).padStart(2, "0")}`,
+        ytId,
+        name: `Aahat — ${title}`,
+        seriesId: "series_aahat",
+        seriesTitle: "Aahat (Official SET India)",
+        seasonNumber: 1,
+        episodeNumber: ep,
+        releaseYear: year,
+        publishedAtIso: `${pub}T00:00:00.000Z`,
+        durationLabel: dur,
+        category: "Horror & Thriller",
+        genresCsv: "Horror,Supernatural,Thriller,Classic,Series,Hindi",
+        sourceOrigin: "SET India Official",
+        creatorHandle: "@SETIndia",
+        description: "Official full episodes of Sony's legendary horror anthology Aahat from SET India, arranged sequentially.",
+        ratingScore: 4.8,
+        maturityRating: "PG-13",
+        curatedRank: 9,
+        acclaimBadge: "Classic Horror",
+        hasCaptions: false,
+      })
+    );
+  }
 
   // --- KIDS SERIES: Moomin 90s Official, Tom & Jerry Classic, Ben 10 Official ---
   const moominEps: Array<[number, number, string, string, number, string, string]> = [
@@ -516,6 +541,9 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
     [1, 56, "KsCZPdRNQJk", "EP 56 — The Secret Dish", 2020, "2020-02-14", "22m 22s"],
     [2, 1, "LYKTtPFB9b4", "Marathon Vol. 1 — Episodes 1–10", 2024, "2024-06-01", "213m 17s"],
     [2, 2, "xPaldQqBD6E", "Marathon Vol. 2 — Episodes 11–20", 2024, "2024-07-01", "226m 55s"],
+    [2, 3, "cnJyAc2YEes", "Magical Moments with Snorkmaiden (2 Hr Full Episodes)", 2025, "2025-03-10", "2h Marathon"],
+    [2, 4, "FAP0ABWY3lM", "The Lighthouse + More Moomin 90s Episodes (2 Hr+)", 2025, "2025-05-12", "2h+ Marathon"],
+    [2, 5, "GPdIPc_H970", "The Best Celebrations in Moominvalley (2 Hr Full Episodes)", 2025, "2025-08-05", "2h Marathon"],
   ];
   for (const [season, ep, ytId, title, year, pub, dur] of moominEps) {
     items.push(
@@ -553,6 +581,9 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
     [2, 2, "I0rULIYGIn8", "Mega Compilation Vol. 4", 2025, "2025-06-14", "51m 40s"],
     [2, 3, "07vhWgZg89w", "Mega Compilation Vol. 51", 2026, "2026-09-20", "40m 03s"],
     [2, 4, "U91AHkvkh-8", "Tom & Jerry Shorts Marathon!", 2026, "2026-11-12", "81m 58s"],
+    [1, 2, "YQep-Tvl6No", "Winter Tales! (Tom and Jerry Tales)", 2025, "2025-12-05", "Full Compilation"],
+    [1, 3, "Yijgc5ShFws", "Tom & Jerry Gokko + Looney Tunes Gokko", 2026, "2026-12-10", "Full Episodes"],
+    [2, 5, "a-IvFUKbORs", "New Year Mega Compilation (Classic Cartoons)", 2026, "2026-12-29", "Mega Compilation"],
   ];
   for (const [season, ep, ytId, title, year, pub, dur] of tomAndJerry) {
     items.push(
@@ -587,6 +618,11 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
   const ben10Eps: Array<[number, string, string, number, string, string]> = [
     [1, "rcl0cxvsQi8", "Map of Infinity | Full Episode (Ultimate Alien)", 2026, "2026-08-18", "21m 18s"],
     [2, "RIvHMizsEpM", "What Are Little Girls Made of? | Full Episode (Alien Force)", 2026, "2026-12-19", "22m 05s"],
+    [3, "ru7pXfxchcA", "Gentle Ben | Ben and Gwen Find a Rare Animal (Classic)", 2025, "2025-07-10", "Full Episode"],
+    [4, "3tP4HXIgCA8", "Ultra Ben Joins The Galactic Enforcers (Classic)", 2025, "2025-08-22", "Full Episode"],
+    [5, "4BVnOBxRW1A", "Can Ben Save Gwen from Aggregor? (Ultimate Alien)", 2026, "2026-02-14", "Full Episode"],
+    [6, "Yw50GyiN_kQ", "Classic Ben 10 S02 Episodes 8–13 (Compilation)", 2025, "2025-09-18", "Full Compilation"],
+    [7, "ji4QN5bATLU", "Classic Ben 10 S03 Episodes 1–7 (Compilation)", 2025, "2025-10-30", "Full Compilation"],
   ];
   for (const [ep, ytId, title, year, pub, dur] of ben10Eps) {
     items.push(
@@ -623,6 +659,9 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
     [1, "1FAj9fJQRZA", "1896 — The Arrival of a Train at La Ciotat Station (Lumière Brothers, 4K Scan)", 1896, "1896-01-25", "1m"],
     [2, "qcyZ70tO9-Q", "1902 — A Trip to the Moon / Le Voyage dans la Lune (Georges Méliès)", 1902, "1902-09-01", "12m 50s"],
     [3, "y3jrB5ANUUY", "1903 — The Great Train Robbery (Edwin S. Porter, First Narrative Western)", 1903, "1903-12-01", "10m 32s"],
+    [4, "rgabTVbEG1c", "1895 — Arrival of a Train (4K Restored Edition, Lumière)", 1895, "1895-12-28", "1m Restored"],
+    [5, "3OZ5Wam2_Uc", "1922 — Nosferatu (F.W. Murnau, Full Silent Horror Classic HD)", 1922, "1922-03-04", "94m Full Film"],
+    [6, "EieH-BCU_B4", "1927 — Metropolis (Fritz Lang, Landmark Sci-Fi Feature)", 1927, "1927-01-10", "Full Feature"],
   ];
   for (const [ep, ytId, title, year, pub, dur] of firstMovies) {
     items.push(
@@ -631,7 +670,7 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
         ytId,
         name: title,
         seriesId: "doc_first_movies",
-        seriesTitle: "World's First Movies & Early Cinema (1896–1903)",
+        seriesTitle: "World's First Movies & Early Cinema (1895–1927)",
         seasonNumber: 1,
         episodeNumber: ep,
         releaseYear: year,
@@ -660,6 +699,10 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
     [2, "AIPhkp6uCEw", "Ch. 2 — Ancient Egypt: The Discovery of King Tut's Tomb", 2026, "2026-04-15", "44m 25s", "National Geographic"],
     [3, "PdSgSYkpkNI", "Ch. 3 — The Entire History of Ancient Greece (3000 BC – 146 BC)", 2026, "2026-08-05", "110m 47s", "Knowledgia"],
     [4, "MZBRKgoB6Mo", "Ch. 4 — Ancient Maya: Divers Search a Sacrificial Well", 2026, "2026-09-12", "45m 25s", "National Geographic"],
+    [5, "d2lJUOv0hLA", "Ch. 5 — The Sumerians: Fall of the First Cities (Full Doc)", 2024, "2024-03-15", "Full Documentary", "Fall of Civilizations"],
+    [6, "B965f8AcNbw", "Ch. 6 — The Bronze Age Collapse: Mediterranean Apocalypse", 2024, "2024-05-01", "Full Documentary", "Fall of Civilizations"],
+    [7, "glKe9njOB24", "Ch. 7 — Roman Britain: The Work of Giants Crumbled", 2024, "2024-06-20", "Full Documentary", "Fall of Civilizations"],
+    [8, "2cuh1oxLHDU", "Ch. 8 — Egypt: Fall of the Pharaohs (Full Documentary)", 2024, "2024-08-10", "Full Documentary", "Fall of Civilizations"],
   ];
   for (const [ep, ytId, title, year, pub, dur, src] of civilizations) {
     items.push(
@@ -697,6 +740,10 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
     [2, "v0NAiddXYh0", "Part 2 — Famous Inventions That Changed The World", 2016, "2016-05-10", "44m 25s", "Sterling Documentaries"],
     [3, "7re9WS21n5Q", "Part 3 — Inventions That Changed the World: The Gun (2004)", 2024, "2024-03-14", "57m 03s", "BBC Documentary Archive"],
     [4, "j1PYhemd1N0", "Part 4 — Inventions That Changed the World: The Computer (2004)", 2024, "2024-03-21", "58m 32s", "BBC Documentary Archive"],
+    [5, "wKGDMBSPl8A", "Part 5 — Johannes Gutenberg & The Printing Press (History #77)", 2023, "2023-05-05", "12m Doc", "CrashCourse"],
+    [6, "JoscDcbAjbY", "Part 6 — Electricity: History of Science #27", 2022, "2022-11-14", "13m Doc", "CrashCourse"],
+    [7, "3nB1Ntku06w", "Part 7 — The History of Electrical Engineering (#4)", 2022, "2022-12-01", "11m Doc", "CrashCourse"],
+    [8, "go3AwYghhdI", "Part 8 — Cinema, Radio & Television (History of Science #29)", 2023, "2023-01-20", "13m Doc", "CrashCourse"],
   ];
   for (const [ep, ytId, title, year, pub, dur, src] of inventions) {
     items.push(
@@ -883,6 +930,11 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
     [2, "r-uOLxNrNk8", "Step 2 — Data Analysis with Python (NumPy, Pandas & Matplotlib)", 2024, "2024-03-10", "4h 22m Course", "freeCodeCamp.org", "Clean datasets, exploratory analysis, pivot tables, and visual storytelling."],
     [3, "7eh4d6sabA0", "Step 3 — Python Machine Learning Tutorial (Data Science)", 2024, "2024-05-05", "49m Course", "Programming with Mosh", "End-to-end scikit-learn workflow: data prep, model training, evaluation, and predictions."],
     [4, "rCx4SCd4N-s", "Step 4 — Microsoft Azure AI Fundamentals (AI-901) Certification", 2026, "2026-04-22", "Cert Course", "freeCodeCamp.org", "Prepare for industry AI certification covering cloud ML, NLP, and vision workloads."],
+    [5, "EsDFiZPljYo", "Step 5 — Data Analysis with Python: Setup & Fundamentals (Part 1)", 2023, "2023-09-01", "Live Course", "freeCodeCamp.org", "Practical Jupyter workflow, variables, data types, and first Python analysis project."],
+    [6, "JOKJ6g3gUFE", "Step 6 — Python Functions & Working with Files (Part 2)", 2023, "2023-09-08", "Live Course", "freeCodeCamp.org", "Write reusable analytical functions, parse CSV files, and structure clean pipelines."],
+    [7, "NlZXAytUeeE", "Step 7 — Numerical Computing with NumPy (Part 3)", 2023, "2023-09-15", "Live Course", "freeCodeCamp.org", "Vectorized math, broadcasting, multidimensional arrays, and fast linear algebra."],
+    [8, "b2mLDkMSyn4", "Step 8 — Analyzing Tabular Data with Pandas (Part 4)", 2023, "2023-09-22", "Live Course", "freeCodeCamp.org", "Groupby, joins, missing-data handling, and real-world dataframe wrangling."],
+    [9, "bybjFBOBJlg", "Step 9 — Visualization with Matplotlib & Seaborn (Part 5)", 2023, "2023-09-29", "Live Course", "freeCodeCamp.org", "Publication-ready charts, histograms, heatmaps, and exploratory storytelling."],
   ];
   for (const [ep, ytId, title, year, pub, dur, src, desc] of pythonTrack) {
     items.push(
@@ -891,7 +943,7 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
         ytId,
         name: title,
         seriesId: "track_python_datascience",
-        seriesTitle: "Python, Data Science & AI-901 Track (Step 1 → 4)",
+        seriesTitle: "Python, Data Science & AI-901 Track (Step 1 → 9)",
         seasonNumber: 1,
         episodeNumber: ep,
         releaseYear: year,
@@ -909,7 +961,7 @@ export function getCuratedLogicalPlaylists(): CatalogItem[] {
         description: desc,
         ratingScore: 4.9,
         curatedRank: 3,
-        acclaimBadge: `Step ${ep} of 4`,
+        acclaimBadge: `Step ${ep} of 9`,
         editorialSlot: "STUDY_FEATURED",
       })
     );
@@ -973,6 +1025,12 @@ export function getCuratedShortFilms(): CatalogItem[] {
     ["short_blender_20yr", "3trVIC9WjO8", "Blender Open Movies: The 20 Years Supercut", 2026, "Short Doc", "Blender", "Animation,Documentary,Short Film", "Celebration of two decades of open-source animated cinema."],
     ["short_trip_to_moon_1902", "qcyZ70tO9-Q", "A Trip to the Moon (1902) — Classic Short Film", 1902, "12m 50s", "Public Domain Film Archive", "Sci-Fi,Classic,Silent,Short Film,History", "Georges Méliès' pioneering 1902 silent masterpiece — cinema's first sci-fi short film."],
     ["short_great_train_robbery_1903", "y3jrB5ANUUY", "The Great Train Robbery (1903) — Classic Short Film", 1903, "10m 32s", "Old Films and Stuff", "Western,Classic,Silent,Short Film,History", "Edwin S. Porter's landmark 1903 short film that invented modern narrative editing."],
+    ["short_cosmos_laundromat", "Y-rmzh0PI3c", "Cosmos Laundromat: First Cycle (Blender Open Movie)", 2015, "12m 10s", "Blender", "Animation,Sci-Fi,Surreal,Short Film", "A lonely sheep gets offered a miraculous second life inside a mysterious cosmic laundromat."],
+    ["short_charge", "UXqq0ZvbOnk", "CHARGE (Official Blender Open Movie)", 2022, "4m 30s", "Blender Studio", "Animation,Sci-Fi,Action,Short Film", "In an energy-starved future, an old man breaks into a heavily guarded battery factory."],
+    ["short_glass_half", "lqiN98z6Dak", "Glass Half (Official Blender Animated Short)", 2015, "3m 10s", "Blender", "Animation,Comedy,Short Film,Family", "Two passionate amateur art critics clash hilariously inside a contemporary gallery."],
+    ["short_hair_love", "kNw8V_Fkw28", "Hair Love (Oscar-Winning Short Film)", 2019, "6m 47s", "Sony Pictures Animation", "Animation,Family,Drama,Short Film", "Oscar-winning heartfelt short about a father learning to style his daughter's hair."],
+    ["short_one_small_step", "yYcpRSQ-irs", "One Small Step (TAIKO Studios • Oscar-Nominated)", 2018, "7m 40s", "TAIKO Studios", "Animation,Family,Inspirational,Short Film", "Luna dreams of becoming an astronaut while supported by her devoted shoemaker father."],
+    ["short_one_small_light", "lkRFbOmovAw", "One Small Light (Animated Short Film)", 2025, "Short Film", "Tiny Start Studio", "Animation,Inspirational,Family,Short Film", "Uplifting short film celebrating kindness, resilience, and shared hope."],
   ];
   return shorts.map(([id, ytId, name, year, dur, src, genres, desc], idx) =>
     makeYtEpisode({

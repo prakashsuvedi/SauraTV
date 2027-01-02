@@ -62,7 +62,7 @@ object CuratedPlaylistsCatalog {
             2 to "Eps 37–66 • Exile & Kurukshetra Build-Up"
         ),
         "series_shri_krishna_tilak" to mapOf(
-            1 to "Season 1 • Birth & Kans Saga (EP 1–6)"
+            1 to "Season 1 • Birth, Kans & Gita Saga (EP 1–10)"
         ),
         "series_crime_patrol" to mapOf(
             2023 to "Year 2023 • Dial 100",
@@ -317,7 +317,11 @@ object CuratedPlaylistsCatalog {
             Triple(3, "ufCDB2RSBsM", "EP 3 — Plot Against Ugrasen (44m 31s)"),
             Triple(4, "VgyAmU8gjqU", "EP 4 — Kansa Takes Magadha (45m 19s)"),
             Triple(5, "UXa03zHvkqQ", "EP 5 — Devaki's Second Child (45m 09s)"),
-            Triple(6, "VNUx0CHyiYA", "EP 6 — Arrival of Balram (44m 47s)")
+            Triple(6, "VNUx0CHyiYA", "EP 6 — Arrival of Balram (44m 47s)"),
+            Triple(7, "BVZzNCDiifk", "EP 163 — Kurukshetra War Special"),
+            Triple(8, "R58h8MSburA", "EP 170 — Dharma & Victory"),
+            Triple(9, "B5C25tsjXGQ", "Geeta Updesh — Part 1"),
+            Triple(10, "polRVxmflmA", "Geeta Updesh — Part 2")
         ).forEach { (ep, ytId, label) ->
             add(
                 ytEpisode(
@@ -431,8 +435,12 @@ object CuratedPlaylistsCatalog {
         listOf(
             listOf(1, 1, "I_-NDyxXKMs", "Bhide's Plan Changes | Full Ep 4906", 2026, "16m 23s"),
             listOf(1, 2, "bvIZFtTTTTY", "Jetha's Christmas Surprise | Full Ep 4909", 2027, "19m 27s"),
+            listOf(1, 3, "J5ewI64aqJo", "Bhide ne Banwayi Abdul se Bhangar ki List", 2026, "Full Episode"),
+            listOf(1, 4, "mBke9VatUN8", "Popatlal Ne Lagayi Jetha Aur Sodhi Me Kaandi", 2026, "Full Episode"),
             listOf(2, 1, "SP9kvV09kUE", "Jethalal Comedy Marathon | Special Movie", 2026, "58m 23s"),
-            listOf(2, 2, "kmmEshAQUAg", "Popatlal & Jethalal Comedy Marathon | Special Movie", 2027, "62m 54s")
+            listOf(2, 2, "kmmEshAQUAg", "Popatlal & Jethalal Comedy Marathon | Special Movie", 2027, "62m 54s"),
+            listOf(2, 3, "1i9Ws_tOJjQ", "Jethalal Ne Bhide Ko Bola Raddiwala Shikshak", 2026, "Comedy Hour"),
+            listOf(2, 4, "wi5qq_n-26M", "Bapuji Ne Jetha Ke Galti Ki Saja Sabko Di", 2026, "Comedy Hour")
         ).forEach { row ->
             val season = row[0] as Int
             val ep = row[1] as Int
@@ -468,7 +476,12 @@ object CuratedPlaylistsCatalog {
             listOf(1, "HJCkRjL4mYo", "Ep 1 — Aatma (Full Episode)", 2018, "19m 51s"),
             listOf(2, "iYqWWfBD1_w", "Ep 2 — Tadap (Full Episode)", 2019, "57m 17s"),
             listOf(3, "mviKtFikkvE", "Ep 3 — Classic Zee Horror Night", 2019, "94m 09s"),
-            listOf(4, "F23o5FPj3CE", "Ep 4 — Midnight Haunting", 2022, "93m 55s")
+            listOf(4, "F23o5FPj3CE", "Ep 4 — Midnight Haunting", 2022, "93m 55s"),
+            listOf(5, "S5QZtLiUdms", "Ep 5 — Dahshat Part 1 (Full Episode)", 2018, "Full Episode"),
+            listOf(6, "-lftCo3Dh3Q", "Ep 6 — Dahshat Part 2 (Full Episode)", 2018, "Full Episode"),
+            listOf(7, "5_ZdJ3bLVB8", "Ep 7 — Dahshat Part 3 (Full Episode)", 2018, "Full Episode"),
+            listOf(8, "bvhDaNOiisY", "Ep 8 — Post Mortem Part 1 (Full Episode)", 2019, "Full Episode"),
+            listOf(9, "ef_BQnB88Ws", "Ep 9 — Raat Part 1 (Full Episode)", 2019, "Full Episode")
         ).forEach { row ->
             val ep = row[0] as Int
             val ytId = row[1] as String
@@ -499,28 +512,44 @@ object CuratedPlaylistsCatalog {
             )
         }
 
-        add(
-            ytEpisode(
-                id = "horror_aahat_s1_e01",
-                ytId = "wl00bx2Wqhc",
-                name = "Aahat — Ep 1: A Cursed Villa (Horror Hours)",
-                seriesId = "series_aahat",
-                seriesTitle = "Aahat (Official SET India)",
-                seasonNumber = 1,
-                episodeNumber = 1,
-                releaseYear = 2020,
-                durationLabel = "22m 58s",
-                category = "Horror & Thriller",
-                genresCsv = "Horror,Supernatural,Thriller,Classic,Series,Hindi",
-                sourceOrigin = "SET India Official",
-                creatorHandle = "@SETIndia",
-                description = "Official full episode of Sony's legendary horror anthology Aahat from SET India.",
-                ratingScore = 4.8f,
-                maturityRating = MaturityRating.PG_13.code,
-                curatedRank = 9,
-                acclaimBadge = "Classic Horror"
+        listOf(
+            listOf(1, "wl00bx2Wqhc", "Ep 1: A Cursed Villa (Horror Hours)", 2020, "22m 58s"),
+            listOf(2, "dxIMjGsKpQE", "Ep 2: Graveyard Possession (Horror Hours)", 2020, "Full Episode"),
+            listOf(3, "e-8_h6pQaVk", "Ep 3: The Match (Horror Hours)", 2020, "Full Episode"),
+            listOf(4, "Hn-TaHkBTiw", "Ep 4: A Possessed Flat (Horror Hours)", 2020, "Full Episode"),
+            listOf(5, "KMZXdTQPiMo", "Ep 5: Poisonous Food (Horror Hours)", 2021, "Full Episode"),
+            listOf(6, "hsJ2pAoxU-Y", "Ep 6: The Possessed Teammate (Horror Hours)", 2021, "Full Episode"),
+            listOf(7, "jFyWi7SS6PI", "Ep 7: Haunted Anniversary (Horror Hours)", 2021, "Full Episode"),
+            listOf(8, "BtxkmQM_5PY", "Ep 8: The Wedding Gift (Horror Hours)", 2021, "Full Episode")
+        ).forEach { row ->
+            val ep = row[0] as Int
+            val ytId = row[1] as String
+            val title = row[2] as String
+            val year = row[3] as Int
+            val dur = row[4] as String
+            add(
+                ytEpisode(
+                    id = "horror_aahat_s1_e${ep.toString().padStart(2, '0')}",
+                    ytId = ytId,
+                    name = "Aahat — $title",
+                    seriesId = "series_aahat",
+                    seriesTitle = "Aahat (Official SET India)",
+                    seasonNumber = 1,
+                    episodeNumber = ep,
+                    releaseYear = year,
+                    durationLabel = dur,
+                    category = "Horror & Thriller",
+                    genresCsv = "Horror,Supernatural,Thriller,Classic,Series,Hindi",
+                    sourceOrigin = "SET India Official",
+                    creatorHandle = "@SETIndia",
+                    description = "Official full episodes of Sony's legendary horror anthology Aahat from SET India.",
+                    ratingScore = 4.8f,
+                    maturityRating = MaturityRating.PG_13.code,
+                    curatedRank = 9,
+                    acclaimBadge = "Classic Horror"
+                )
             )
-        )
+        }
 
         // Kids Cartoon Series: Moomin 90s Official, Tom & Jerry, Ben 10
         listOf(
@@ -528,7 +557,10 @@ object CuratedPlaylistsCatalog {
             listOf(1, 2, "2gdxB70PS0o", "EP 2 — The Magic Hat", 2019, "23m 33s"),
             listOf(1, 56, "KsCZPdRNQJk", "EP 56 — The Secret Dish", 2020, "22m 22s"),
             listOf(2, 1, "LYKTtPFB9b4", "Marathon Vol. 1 — Episodes 1–10", 2024, "213m 17s"),
-            listOf(2, 2, "xPaldQqBD6E", "Marathon Vol. 2 — Episodes 11–20", 2024, "226m 55s")
+            listOf(2, 2, "xPaldQqBD6E", "Marathon Vol. 2 — Episodes 11–20", 2024, "226m 55s"),
+            listOf(2, 3, "cnJyAc2YEes", "Magical Moments with Snorkmaiden (2 Hr)", 2025, "2h Marathon"),
+            listOf(2, 4, "FAP0ABWY3lM", "The Lighthouse + More Episodes (2 Hr+)", 2025, "2h+ Marathon"),
+            listOf(2, 5, "GPdIPc_H970", "Best Celebrations in Moominvalley (2 Hr)", 2025, "2h Marathon")
         ).forEach { row ->
             val season = row[0] as Int
             val ep = row[1] as Int
@@ -564,7 +596,10 @@ object CuratedPlaylistsCatalog {
             listOf(2, 1, "ED4jrBs2WEI", "Mega Compilation Vol. 3", 2025, "51m 35s"),
             listOf(2, 2, "I0rULIYGIn8", "Mega Compilation Vol. 4", 2025, "51m 40s"),
             listOf(2, 3, "07vhWgZg89w", "Mega Compilation Vol. 51", 2026, "40m 03s"),
-            listOf(2, 4, "U91AHkvkh-8", "Tom & Jerry Shorts Marathon!", 2026, "81m 58s")
+            listOf(2, 4, "U91AHkvkh-8", "Tom & Jerry Shorts Marathon!", 2026, "81m 58s"),
+            listOf(1, 2, "YQep-Tvl6No", "Winter Tales! (Tom and Jerry Tales)", 2025, "Full Compilation"),
+            listOf(1, 3, "Yijgc5ShFws", "Tom & Jerry Gokko + Looney Tunes Gokko", 2026, "Full Episodes"),
+            listOf(2, 5, "a-IvFUKbORs", "New Year Mega Compilation", 2026, "Mega Compilation")
         ).forEach { row ->
             val season = row[0] as Int
             val ep = row[1] as Int
@@ -597,7 +632,12 @@ object CuratedPlaylistsCatalog {
 
         listOf(
             Triple(1, "rcl0cxvsQi8", "Map of Infinity | Full Episode (Ultimate Alien)"),
-            Triple(2, "RIvHMizsEpM", "What Are Little Girls Made of? | Full Episode (Alien Force)")
+            Triple(2, "RIvHMizsEpM", "What Are Little Girls Made of? | Full Episode (Alien Force)"),
+            Triple(3, "ru7pXfxchcA", "Gentle Ben | Rare Animal (Ben 10 Classic)"),
+            Triple(4, "3tP4HXIgCA8", "Ultra Ben Joins The Galactic Enforcers (Classic)"),
+            Triple(5, "4BVnOBxRW1A", "Can Ben Save Gwen from Aggregor? (Ultimate Alien)"),
+            Triple(6, "Yw50GyiN_kQ", "Classic Ben 10 S02 Episodes 8–13 (Compilation)"),
+            Triple(7, "ji4QN5bATLU", "Classic Ben 10 S03 Episodes 1–7 (Compilation)")
         ).forEach { (ep, ytId, title) ->
             add(
                 ytEpisode(
@@ -609,7 +649,7 @@ object CuratedPlaylistsCatalog {
                     seasonNumber = 1,
                     episodeNumber = ep,
                     releaseYear = 2026,
-                    durationLabel = if (ep == 1) "21m 18s" else "22m 05s",
+                    durationLabel = when (ep) { 1 -> "21m 18s"; 2 -> "22m 05s"; else -> "Full Episode" },
                     category = "Kids & Family",
                     genresCsv = "Kids,Cartoon,Action,Sci-Fi,Animation,Series,Ben 10",
                     sourceOrigin = "Ben 10 Official",
@@ -626,7 +666,10 @@ object CuratedPlaylistsCatalog {
         listOf(
             listOf(1, "1FAj9fJQRZA", "1896 — The Arrival of a Train at La Ciotat Station (Lumière Brothers, 4K)", 1896, "1m"),
             listOf(2, "qcyZ70tO9-Q", "1902 — A Trip to the Moon (Georges Méliès)", 1902, "12m 50s"),
-            listOf(3, "y3jrB5ANUUY", "1903 — The Great Train Robbery (Edwin S. Porter)", 1903, "10m 32s")
+            listOf(3, "y3jrB5ANUUY", "1903 — The Great Train Robbery (Edwin S. Porter)", 1903, "10m 32s"),
+            listOf(4, "rgabTVbEG1c", "1895 — Arrival of a Train (4K Restored, Lumière)", 1895, "1m Restored"),
+            listOf(5, "3OZ5Wam2_Uc", "1922 — Nosferatu (F.W. Murnau, Full Silent Classic)", 1922, "94m Full Film"),
+            listOf(6, "EieH-BCU_B4", "1927 — Metropolis (Fritz Lang, Sci-Fi Landmark)", 1927, "Full Feature")
         ).forEach { row ->
             val ep = row[0] as Int
             val ytId = row[1] as String
@@ -639,7 +682,7 @@ object CuratedPlaylistsCatalog {
                     ytId = ytId,
                     name = title,
                     seriesId = "doc_first_movies",
-                    seriesTitle = "World's First Movies & Early Cinema (1896–1903)",
+                    seriesTitle = "World's First Movies & Early Cinema (1895–1927)",
                     seasonNumber = 1,
                     episodeNumber = ep,
                     releaseYear = year,
@@ -661,7 +704,11 @@ object CuratedPlaylistsCatalog {
             listOf(1, "TpWSCX5M6JE", "Ch. 1 — Ancient Mesopotamia & The Sumerians", 2018, "67m 45s", "History Archive"),
             listOf(2, "AIPhkp6uCEw", "Ch. 2 — Ancient Egypt: Discovery of King Tut's Tomb", 2026, "44m 25s", "National Geographic"),
             listOf(3, "PdSgSYkpkNI", "Ch. 3 — The Entire History of Ancient Greece (3000 BC – 146 BC)", 2026, "110m 47s", "Knowledgia"),
-            listOf(4, "MZBRKgoB6Mo", "Ch. 4 — Ancient Maya: Divers Search a Sacrificial Well", 2026, "45m 25s", "National Geographic")
+            listOf(4, "MZBRKgoB6Mo", "Ch. 4 — Ancient Maya: Divers Search a Sacrificial Well", 2026, "45m 25s", "National Geographic"),
+            listOf(5, "d2lJUOv0hLA", "Ch. 5 — The Sumerians: Fall of the First Cities", 2024, "Full Doc", "Fall of Civilizations"),
+            listOf(6, "B965f8AcNbw", "Ch. 6 — The Bronze Age Collapse", 2024, "Full Doc", "Fall of Civilizations"),
+            listOf(7, "glKe9njOB24", "Ch. 7 — Roman Britain: Work of Giants Crumbled", 2024, "Full Doc", "Fall of Civilizations"),
+            listOf(8, "2cuh1oxLHDU", "Ch. 8 — Egypt: Fall of the Pharaohs", 2024, "Full Doc", "Fall of Civilizations")
         ).forEach { row ->
             val ep = row[0] as Int
             val ytId = row[1] as String
@@ -697,7 +744,11 @@ object CuratedPlaylistsCatalog {
             listOf(1, "I_bR0n-MyXw", "Part 1 — Inventions That Shook The World: The 1900s", 2019, "43m 46s"),
             listOf(2, "v0NAiddXYh0", "Part 2 — Famous Inventions That Changed The World", 2016, "44m 25s"),
             listOf(3, "7re9WS21n5Q", "Part 3 — Inventions That Changed the World: The Gun", 2024, "57m 03s"),
-            listOf(4, "j1PYhemd1N0", "Part 4 — Inventions That Changed the World: The Computer", 2024, "58m 32s")
+            listOf(4, "j1PYhemd1N0", "Part 4 — Inventions That Changed the World: The Computer", 2024, "58m 32s"),
+            listOf(5, "wKGDMBSPl8A", "Part 5 — Gutenberg & The Printing Press (History #77)", 2023, "12m Doc"),
+            listOf(6, "JoscDcbAjbY", "Part 6 — Electricity: History of Science #27", 2022, "13m Doc"),
+            listOf(7, "3nB1Ntku06w", "Part 7 — History of Electrical Engineering (#4)", 2022, "11m Doc"),
+            listOf(8, "go3AwYghhdI", "Part 8 — Cinema, Radio & Television (#29)", 2023, "13m Doc")
         ).forEach { row ->
             val ep = row[0] as Int
             val ytId = row[1] as String
@@ -823,7 +874,12 @@ object CuratedPlaylistsCatalog {
             listOf(1, "rfscVS0vtbw", "Step 1 — Learn Python Full Course for Beginners", 2018, "4h 26m Course", "freeCodeCamp.org"),
             listOf(2, "r-uOLxNrNk8", "Step 2 — Data Analysis with Python Full Course", 2020, "4h 22m Course", "freeCodeCamp.org"),
             listOf(3, "7eh4d6sabA0", "Step 3 — Python Machine Learning Tutorial", 2020, "Course Module", "freeCodeCamp.org"),
-            listOf(4, "rCx4SCd4N-s", "Step 4 — Python for Data Science Projects", 2024, "Course Module", "freeCodeCamp.org")
+            listOf(4, "rCx4SCd4N-s", "Step 4 — Python for Data Science Projects", 2024, "Course Module", "freeCodeCamp.org"),
+            listOf(5, "EsDFiZPljYo", "Step 5 — Data Analysis with Python: Setup & Basics (Part 1)", 2023, "Live Course", "freeCodeCamp.org"),
+            listOf(6, "JOKJ6g3gUFE", "Step 6 — Python Functions & Files (Part 2)", 2023, "Live Course", "freeCodeCamp.org"),
+            listOf(7, "NlZXAytUeeE", "Step 7 — Numerical Computing with NumPy (Part 3)", 2023, "Live Course", "freeCodeCamp.org"),
+            listOf(8, "b2mLDkMSyn4", "Step 8 — Tabular Data Analysis with Pandas (Part 4)", 2023, "Live Course", "freeCodeCamp.org"),
+            listOf(9, "bybjFBOBJlg", "Step 9 — Visualization with Matplotlib & Seaborn (Part 5)", 2023, "Live Course", "freeCodeCamp.org")
         ).forEach { row ->
             val ep = row[0] as Int
             val ytId = row[1] as String
@@ -837,7 +893,7 @@ object CuratedPlaylistsCatalog {
                     ytId = ytId,
                     name = title,
                     seriesId = "track_python_datascience",
-                    seriesTitle = "Python & Data Science Track (Step 1 → 4)",
+                    seriesTitle = "Python & Data Science Track (Step 1 → 9)",
                     seasonNumber = 1,
                     episodeNumber = ep,
                     releaseYear = year,
@@ -849,7 +905,7 @@ object CuratedPlaylistsCatalog {
                     description = "Step-by-step Python programming, Pandas data analysis, and introductory ML workflow.",
                     ratingScore = 4.9f,
                     curatedRank = 3,
-                    acclaimBadge = "Step $ep of 4"
+                    acclaimBadge = "Step $ep of 9"
                 ).copy(
                     countryCode = "us",
                     countryName = "Global Open Learning",
@@ -917,7 +973,13 @@ object CuratedPlaylistsCatalog {
             listOf("short_wing_it", "u9lj-c29dxI", "WING IT! (Blender Open Movie)", 2023, "Short Film", "Blender Studio"),
             listOf("short_blender_20yr", "3trVIC9WjO8", "Blender Open Movies: 20 Years Supercut", 2025, "Short Film", "Blender Studio"),
             listOf("short_trip_to_moon_1902", "qcyZ70tO9-Q", "A Trip to the Moon (1902) — Classic Short Film", 1902, "12m 50s", "Film Archive"),
-            listOf("short_great_train_robbery_1903", "y3jrB5ANUUY", "The Great Train Robbery (1903) — Classic Short Film", 1903, "10m 32s", "Old Films and Stuff")
+            listOf("short_great_train_robbery_1903", "y3jrB5ANUUY", "The Great Train Robbery (1903) — Classic Short Film", 1903, "10m 32s", "Old Films and Stuff"),
+            listOf("short_cosmos_laundromat", "Y-rmzh0PI3c", "Cosmos Laundromat: First Cycle (Blender Open Movie)", 2015, "12m 10s", "Blender"),
+            listOf("short_charge", "UXqq0ZvbOnk", "CHARGE (Official Blender Open Movie)", 2022, "4m 30s", "Blender Studio"),
+            listOf("short_glass_half", "lqiN98z6Dak", "Glass Half (Official Blender Animated Short)", 2015, "3m 10s", "Blender"),
+            listOf("short_hair_love", "kNw8V_Fkw28", "Hair Love (Oscar-Winning Short Film)", 2019, "6m 47s", "Sony Pictures Animation"),
+            listOf("short_one_small_step", "yYcpRSQ-irs", "One Small Step (Oscar-Nominated Short)", 2018, "7m 40s", "TAIKO Studios"),
+            listOf("short_one_small_light", "lkRFbOmovAw", "One Small Light (Animated Short Film)", 2025, "Short Film", "Tiny Start Studio")
         ).forEachIndexed { idx, row ->
             val id = row[0] as String
             val ytId = row[1] as String
